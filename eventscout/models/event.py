@@ -34,7 +34,7 @@ class Event:
     description: Optional[str] = None
 
     # Pricing
-    is_free: bool = True
+    is_free: Optional[bool] = True
     price_amount: Optional[float] = None
     price_currency: Optional[str] = None
 

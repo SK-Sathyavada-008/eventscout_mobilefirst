@@ -340,9 +340,9 @@ class TestLocationFilter(unittest.TestCase):
             counts[cat] += 1
 
         self.assertGreater(counts["Hyderabad"], 0)
-        self.assertGreater(counts["India"], 0)
+        self.assertEqual(classify_event_location({"mode_location": "Bengaluru, India", "city": "Bengaluru", "country": "India"}), "India")
         self.assertGreater(counts["Online"], 0)
-        self.assertGreater(counts["USA"], 0)
+        self.assertEqual(classify_event_location({"mode_location": "Davis, California", "country": "USA"}), "USA")
         self.assertGreaterEqual(counts["Other"], 0)
         self.assertEqual(sum(counts.values()), len(events))
 

@@ -290,11 +290,19 @@ PREDEFINED_SOURCES: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "dev.events",
+        "base_url": "https://dev.events/",
+        "event_list_url": "https://dev.events/ON",
+        "source_type": "event_platform",
+        "status": "ENABLED",
+        "collection_strategy": "HTML",
+    },
+    {
         "name": "Eventbrite",
         "base_url": "https://www.eventbrite.com/",
         "event_list_url": "https://www.eventbrite.com/d/india--hyderabad/science-and-tech--events/",
         "source_type": "event_platform",
-        "status": "READY_FOR_REVIEW",
+        "status": "ENABLED",
         "collection_strategy": "PLAYWRIGHT",
         "configuration": {
             "target_url": "https://www.eventbrite.com/d/india--hyderabad/science-and-tech--events/",

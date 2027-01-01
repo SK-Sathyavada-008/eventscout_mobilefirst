@@ -114,6 +114,12 @@ async def lifespan(app: FastAPI):
         except Exception:
             logger.exception("Event date repair failed")
 
+        try:
+            from eventscout.database.calendar_release import install_calendars
+            install_calendars(get_event_db())
+        except Exception:
+            logger.exception("Calendar installation failed")
+
     yield
 
     if scheduler:
@@ -164,7 +170,7 @@ async def health_check():
     """
     Returns a simple health check response to verify the API is running.
     """
-    return {"status": "ok", "message": "EventScout API is running", "feed_version": 2}
+    return {"status": "ok", "message": "EventScout API is running", "feed_version": 3}
 
 
 class ExtensionSaveRequest(BaseModel):

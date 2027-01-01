@@ -19,6 +19,7 @@ from eventscout.database.mongodb import EventDatabase
 from eventscout.database.source_db import SourceDatabase
 from eventscout.filters.technical_filter import TechnicalEventFilter
 from eventscout.models.event import Event
+from eventscout.collectors.calendars import PAGES, collect_calendar
 from eventscout.processors.deduplicator import EventDeduplicator
 from eventscout.processors.normalizer import EventNormalizer
 from eventscout.scrapers.meetup_scraper import scrape_meetup_events
@@ -98,19 +99,17 @@ class ScraperService:
             )
 
             try:
-                # 1. Instantiate collector via Factory
-                collector = get_collector_for_source(source)
-
-                # 2. Extract raw events
-                if source_name.lower() == "devpost":
-                    from eventscout.collectors.devpost import collect_devpost
-                    raw_items = collect_devpost(max_pages)
+                provider = source_name.strip().lower()
+                if provider in PAGES:
+                    normalized = collect_calendar(provider)
                 else:
-                    raw_items = collector.collect(max_pages=max_pages)
-                logger.info("[SOURCE] %s → %d raw items extracted", source_name, len(raw_items))
-
-                # 3. Normalize into Event domain models
-                normalized = self.normalizer.normalize_batch(raw_items, source)
+                    if provider == "devpost":
+                        from eventscout.collectors.devpost import collect_devpost
+                        raw_items = collect_devpost(max_pages)
+                    else:
+                        collector = get_collector_for_source(source)
+                        raw_items = collector.collect(max_pages=max_pages)
+                    normalized = self.normalizer.normalize_batch(raw_items, source)
 
                 # 4. Filter expired, duplicates, and non-technical
                 tech_events = []
@@ -120,7 +119,7 @@ class ScraperService:
                     if deduplicator.is_duplicate(ev):
                         continue
                     is_tech, matched_cats = self.tech_filter.classify(ev.title, ev.description or "", ev.organizer or source_name)
-                    if is_tech:
+                    if is_tech or provider in PAGES:
                         ev.is_technical = True
                         if matched_cats and not ev.categories:
                             ev.categories = matched_cats

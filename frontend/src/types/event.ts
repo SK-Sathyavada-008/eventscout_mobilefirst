@@ -13,7 +13,7 @@ export interface Event {
   country: string | null;
   poster_image_url: string | null;
   description: string | null;
-  is_free: boolean;
+  is_free: boolean | null;
   price_amount: number | null;
   price_currency: string | null;
   source_event_id: string | null;

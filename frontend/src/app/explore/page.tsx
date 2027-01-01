@@ -8,7 +8,7 @@ import { Event } from "@/types/event";
 import EventCard from "@/components/EventCard";
 import TimelineView from "@/components/TimelineView";
 import { useAuth } from "@/contexts/AuthContext";
-import { isHackathon, isWorkshop, isConference } from "@/utils/eventUtils";
+import { isHackathon, isWorkshop, isConference, isMeetup } from "@/utils/eventUtils";
 import { matchLocationFilter, LOCATION_OPTIONS, LocationCategory, isOnlineEvent, isOfflineEvent } from "@/utils/locationUtils";
 
 function ExploreContent() {
@@ -155,11 +155,13 @@ function ExploreContent() {
       // Category chip filter
       if (selectedCategoryChip === "Hackathons" && !isHackathon(ev)) return false;
       if (selectedCategoryChip === "Workshops" && !isWorkshop(ev)) return false;
+      if (selectedCategoryChip === "Meetups" && !isMeetup(ev)) return false;
       if (selectedCategoryChip === "Conferences" && !isConference(ev)) return false;
       if (
         selectedCategoryChip !== "All" &&
         selectedCategoryChip !== "Hackathons" &&
         selectedCategoryChip !== "Workshops" &&
+        selectedCategoryChip !== "Meetups" &&
         selectedCategoryChip !== "Conferences"
       ) {
         const match = ev.categories?.some(
@@ -179,7 +181,7 @@ function ExploreContent() {
 
       // Price filter
       if (selectedPrice === "Free" && !ev.is_free) return false;
-      if (selectedPrice === "Paid" && ev.is_free) return false;
+      if (selectedPrice === "Paid" && ev.is_free !== false) return false;
 
       // Source filter
       if (selectedSource !== "All" && ev.source?.toLowerCase() !== selectedSource.toLowerCase()) {
@@ -305,6 +307,7 @@ function ExploreContent() {
           "All",
           "Hackathons",
           "Workshops",
+          "Meetups",
           "Conferences",
           "Internships",
           "Competitions",

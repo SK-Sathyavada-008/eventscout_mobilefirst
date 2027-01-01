@@ -1,8 +1,17 @@
 import { Event } from "@/types/event";
 
-export type EventSectionType = "all" | "hackathons" | "workshops" | "conferences";
+export type EventSectionType = "all" | "meetups" | "hackathons" | "workshops" | "conferences";
 
 export type EventClassification = "hackathon" | "workshop" | "conference" | "meetup";
+
+function calendarType(event: Event) {
+  if (!["meetup", "eventbrite", "dev.events"].includes(event.source?.toLowerCase())) return;
+  return event.categories?.find(c => ["Workshop", "Meetup", "Conference"].includes(c));
+}
+
+export function isMeetup(event: Event): boolean {
+  return calendarType(event) === "Meetup";
+}
 
 const HACKATHON_PLATFORMS = new Set(["devpost", "devfolio", "mlh", "unstop"]);
 
@@ -16,6 +25,7 @@ const WORKSHOP_REGEX =
  * Checks if an event is classified as a hackathon.
  */
 export function isHackathon(event: Event): boolean {
+  if (calendarType(event)) return false;
   const src = (event.source || "").toLowerCase().trim();
   if (HACKATHON_PLATFORMS.has(src)) return true;
 
@@ -34,6 +44,7 @@ export function isHackathon(event: Event): boolean {
  * Checks if an event is classified as a workshop / masterclass / webinar.
  */
 export function isWorkshop(event: Event): boolean {
+  if (calendarType(event)) return calendarType(event) === "Workshop";
   if (isHackathon(event)) return false;
 
   const title = (event.title || "").toLowerCase();
@@ -51,6 +62,7 @@ export function isWorkshop(event: Event): boolean {
  * Checks if an event is classified as a conference / summit / meetup.
  */
 export function isConference(event: Event): boolean {
+  if (calendarType(event)) return calendarType(event) === "Conference";
   if (isHackathon(event)) return false;
   if (isWorkshop(event)) return false;
   return true;
@@ -60,6 +72,7 @@ export function isConference(event: Event): boolean {
  * Returns the primary classification for display badges.
  */
 export function getEventClassification(event: Event): EventClassification {
+  if (isMeetup(event)) return "meetup";
   if (isHackathon(event)) return "hackathon";
   if (isWorkshop(event)) return "workshop";
   return "conference";

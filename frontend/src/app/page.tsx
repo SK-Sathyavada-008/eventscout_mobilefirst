@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { Event } from "@/types/event";
 import EventCard from "@/components/EventCard";
 import { useAuth } from "@/contexts/AuthContext";
-import { isHackathon, isWorkshop, isConference, EventSectionType } from "@/utils/eventUtils";
+import { isHackathon, isWorkshop, isConference, isMeetup, EventSectionType } from "@/utils/eventUtils";
 import { classifyEventLocation } from "@/utils/locationUtils";
 import PWAInstallModal from "@/components/PWAInstallModal";
 import { usePWAInstall } from "@/hooks/usePWAInstall";
@@ -188,6 +188,7 @@ export default function DiscoverPage() {
     return focusEvents.filter((ev) => {
       if (activeCategory === "hackathons" && !isHackathon(ev)) return false;
       if (activeCategory === "workshops" && !isWorkshop(ev)) return false;
+      if (activeCategory === "meetups" && !isMeetup(ev)) return false;
       if (activeCategory === "conferences" && !isConference(ev)) return false;
       return true;
     });
@@ -229,7 +230,7 @@ export default function DiscoverPage() {
   const hyderabadEvents = useMemo(() => {
     return categoryFilteredEvents.filter((ev) => {
       const cat = classifyEventLocation(ev);
-      return cat === "Hyderabad";
+      return cat === "Hyderabad" || ev.city === "Hyderabad";
     });
   }, [categoryFilteredEvents]);
 
@@ -291,11 +292,12 @@ export default function DiscoverPage() {
       </div>
 
       {/* Quick Categories Matching Screen 2 Grid */}
-      <div className="grid grid-cols-4 gap-2.5 sm:gap-4 mb-7">
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 sm:gap-4 mb-7">
         {[
           { id: "all", label: "All", icon: "⊞", color: "from-indigo-600 to-indigo-500" },
           { id: "hackathons", label: "Hackathons", icon: "⚡", color: "from-amber-600 to-orange-500" },
           { id: "workshops", label: "Workshops", icon: "👥", color: "from-emerald-600 to-teal-500" },
+          { id: "meetups", label: "Meetups", icon: "🤝", color: "from-cyan-600 to-blue-500" },
           { id: "conferences", label: "Conferences", icon: "📅", color: "from-purple-600 to-pink-500" },
         ].map((cat) => {
           const isSelected = activeCategory === cat.id;

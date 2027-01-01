@@ -1,6 +1,6 @@
 "use client";
 
-import { isActive, submissionPeriod } from "@/utils/activeEvents";
+import { isActive, submissionPeriod, calendarDates } from "@/utils/activeEvents";
 
 import { useEffect, useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -378,7 +378,7 @@ export default function EventDetailPage() {
           </span>
         )}
         <span className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs font-bold px-3 py-1 rounded-full">
-          {event.is_free ? "Free Entry" : `${event.price_currency || ""} ${event.price_amount || "Paid"}`}
+          {event.is_free == null ? "Check price" : event.is_free ? "Free Entry" : `${event.price_currency || ""} ${event.price_amount || "Paid"}`}
         </span>
         {matchScore && (
           <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 text-xs font-bold px-3 py-1 rounded-full">
@@ -399,8 +399,8 @@ export default function EventDetailPage() {
             📅
           </div>
           <div>
-            <div className="text-[11px] text-slate-400 uppercase font-semibold">{submissionPeriod(event) ? "Submission period" : "Date & Time"}</div>
-            <div className="font-bold text-white">{submissionPeriod(event) || formattedDate}</div>
+            <div className="text-[11px] text-slate-400 uppercase font-semibold">{submissionPeriod(event) ? "Submission period" : calendarDates(event) ? "Dates" : "Date & Time"}</div>
+            <div className="font-bold text-white">{calendarDates(event) || submissionPeriod(event) || formattedDate}</div>
           </div>
         </div>
 

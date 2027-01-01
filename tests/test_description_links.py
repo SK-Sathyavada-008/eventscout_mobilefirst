@@ -38,9 +38,12 @@ class TestDescriptionLinks(unittest.TestCase):
         ]
         self.assertGreater(len(events_with_urls), 0, "There must be real events with URLs in their descriptions")
 
-        # Confirm specific known events exist in this list
-        titles = [e.get("title", "") for e in events_with_urls]
-        self.assertTrue(any("breakpoint" in t.lower() for t in titles), "Breakpoint event should have URLs")
+        # Inventory rotates. Validate the links instead of requiring an expired event.
+        import re
+        from urllib.parse import urlsplit
+        for event in events_with_urls:
+            links = re.findall(r"https?://[^\s)]+", event["description"])
+            self.assertTrue(any(urlsplit(link).hostname for link in links), event["title"])
 
 if __name__ == "__main__":
     unittest.main()

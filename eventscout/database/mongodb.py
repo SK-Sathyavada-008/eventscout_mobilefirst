@@ -275,16 +275,18 @@ class EventDatabase:
         if event_type and event_type.strip() and event_type.lower() != "all":
             et_lower = event_type.strip().lower()
             et_base = et_lower.rstrip("s") if len(et_lower) > 3 and et_lower.endswith("s") else et_lower
-            if et_base in ["conference", "meetup"]:
-                regex_pat = {"$regex": r"conference|meetup|summit|symposium", "$options": "i"}
-                conditions.append({
-                    "$or": [
-                        {"title": regex_pat},
-                        {"description": regex_pat},
-                        {"categories": regex_pat},
-                        {"source": {"$regex": r"^meetup$", "$options": "i"}},
-                    ]
-                })
+            if et_base in ["conference", "meetup", "workshop"]:
+                pattern = {
+                    "meetup": "meetup",
+                    "conference": "conference|summit|symposium",
+                    "workshop": "workshop|masterclass|bootcamp|webinar",
+                }[et_base]
+                regex_pat = {"$regex": pattern, "$options": "i"}
+                conditions.append({"$or": [
+                    {"categories": regex_pat},
+                    {"source": {"$nin": ["meetup", "eventbrite", "dev.events", "devpost"]},
+                     "title": regex_pat},
+                ]})
             else:
                 regex_pat = {"$regex": re.escape(et_base), "$options": "i"}
                 conditions.append({
@@ -299,16 +301,18 @@ class EventDatabase:
         if category and category.strip() and category.lower() != "all":
             cat_lower = category.strip().lower()
             cat_base = cat_lower.rstrip("s") if len(cat_lower) > 3 and cat_lower.endswith("s") else cat_lower
-            if cat_base in ["conference", "meetup"]:
-                regex_pat = {"$regex": r"conference|meetup|summit|symposium", "$options": "i"}
-                conditions.append({
-                    "$or": [
-                        {"categories": regex_pat},
-                        {"title": regex_pat},
-                        {"description": regex_pat},
-                        {"source": {"$regex": r"^meetup$", "$options": "i"}},
-                    ]
-                })
+            if cat_base in ["conference", "meetup", "workshop"]:
+                pattern = {
+                    "meetup": "meetup",
+                    "conference": "conference|summit|symposium",
+                    "workshop": "workshop|masterclass|bootcamp|webinar",
+                }[cat_base]
+                regex_pat = {"$regex": pattern, "$options": "i"}
+                conditions.append({"$or": [
+                    {"categories": regex_pat},
+                    {"source": {"$nin": ["meetup", "eventbrite", "dev.events", "devpost"]},
+                     "title": regex_pat},
+                ]})
             else:
                 conditions.append({"categories": {"$regex": re.escape(category.strip()), "$options": "i"}})
 
@@ -403,7 +407,7 @@ class EventDatabase:
                     continue
 
             if location and location.strip().lower() not in ("all", "everywhere", "worldwide"):
-                if not match_location_filter(doc, location):
+                if not (location.lower() == "hyderabad" and doc.get("city") == "Hyderabad") and not match_location_filter(doc, location):
                     continue
             active_events.append(doc)
 

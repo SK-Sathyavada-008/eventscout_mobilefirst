@@ -1,6 +1,6 @@
 "use client";
 
-import { submissionPeriod } from "@/utils/activeEvents";
+import { submissionPeriod, calendarDates } from "@/utils/activeEvents";
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
@@ -195,12 +195,12 @@ export default function EventCard({
             )}
             {(classification === "conference" || classification === "meetup") && (
               <span className="bg-indigo-500/15 text-indigo-400 text-[10px] font-bold px-2 py-0.5 rounded-md border border-indigo-500/30">
-                Conference
+                {classification === "meetup" ? "Meetup" : "Conference"}
               </span>
             )}
 
             <span className="bg-emerald-500/15 text-emerald-400 text-[10px] font-semibold px-1.5 py-0.5 rounded-md">
-              {event.is_free ? "Free" : "Paid"}
+              {event.is_free == null ? "Check price" : event.is_free ? "Free" : "Paid"}
             </span>
 
             {isTopPick && (
@@ -224,7 +224,7 @@ export default function EventCard({
           {/* Date & Time */}
           <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-0.5 truncate">
             <span>📅</span>
-            <span className="truncate">{submissionPeriod(event, true) || shortDate}</span>
+            <span className="truncate">{calendarDates(event) || submissionPeriod(event, true) || shortDate}</span>
           </div>
 
           {/* Location & Host */}
@@ -290,7 +290,7 @@ export default function EventCard({
               </span>
             )}
             <span className="bg-emerald-600/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-full backdrop-blur-xs">
-              {event.is_free ? "Free" : "Paid"}
+              {event.is_free == null ? "Check price" : event.is_free ? "Free" : "Paid"}
             </span>
           </div>
 
@@ -334,7 +334,7 @@ export default function EventCard({
           <div className="text-xs text-slate-400 space-y-1 mb-3">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span>📅</span>
-              <span className="font-medium text-slate-300">{submissionPeriod(event) || formattedDate}</span>
+              <span className="font-medium text-slate-300">{calendarDates(event) || submissionPeriod(event) || formattedDate}</span>
               {deadlineLabel && (
                 <span className="bg-amber-500/20 text-amber-300 text-[10px] font-bold px-1.5 py-0.5 rounded-md border border-amber-500/30">
                   ⏳ {deadlineLabel}
@@ -350,7 +350,7 @@ export default function EventCard({
           {/* Tags */}
           <div className="flex items-center gap-1.5 flex-wrap mt-auto pt-2 border-t border-slate-800/80">
             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
-              {classification === "hackathon" ? "Hackathon" : classification === "workshop" ? "Workshop" : "Conference"}
+              {classification === "hackathon" ? "Hackathon" : classification === "workshop" ? "Workshop" : classification === "meetup" ? "Meetup" : "Conference"}
             </span>
             {event.host_badge && (
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-300 border border-purple-500/30 truncate max-w-[150px]">
@@ -386,7 +386,7 @@ export default function EventCard({
             </div>
           )}
           <div className="bg-emerald-600/90 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full backdrop-blur-xs shadow-sm">
-            {event.is_free ? "Free" : `${event.price_currency || ""} ${event.price_amount || "Paid"}`}
+            {event.is_free == null ? "Check price" : event.is_free ? "Free" : `${event.price_currency || ""} ${event.price_amount || "Paid"}`}
           </div>
         </div>
 
@@ -430,7 +430,7 @@ export default function EventCard({
       <div className="p-4 sm:p-5 flex flex-col flex-grow">
         <div className="flex items-center gap-2 mb-1.5 flex-wrap">
           <span className="text-xs font-semibold text-indigo-400 uppercase tracking-wide">
-            {submissionPeriod(event) || formattedDate}
+            {calendarDates(event) || submissionPeriod(event) || formattedDate}
           </span>
           {deadlineLabel && (
             <span className="bg-amber-500/20 text-amber-300 text-[10px] font-bold px-1.5 py-0.5 rounded-md border border-amber-500/30">

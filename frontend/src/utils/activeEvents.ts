@@ -32,3 +32,14 @@ export function submissionPeriod(event: Event, compact = false) {
   });
   return format.format(start) + " – " + format.format(end);
 }
+
+export function calendarDates(event: Event) {
+  if (event.source !== "dev.events" || !event.end_date) return null;
+  const format = new Intl.DateTimeFormat("en-US", {
+    timeZone: event.city === "Hyderabad" ? "Asia/Kolkata" : "UTC",
+    month: "short", day: "numeric", year: "numeric",
+  });
+  const first = format.format(new Date(event.date_time));
+  const last = format.format(new Date(event.end_date));
+  return first === last ? first : first + " – " + last;
+}

@@ -210,6 +210,7 @@ export function matchLocationFilter(event: Event, selectedLocation: string): boo
   if (selectedLocation.toLowerCase() === "everywhere" || selectedLocation.toLowerCase() === "worldwide") {
     return true;
   }
+  if (selectedLocation === "Hyderabad" && event.city === "Hyderabad") return true;
   const category = classifyEventLocation(event);
   return category.toLowerCase() === selectedLocation.trim().toLowerCase();
 }
