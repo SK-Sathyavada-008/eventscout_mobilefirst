@@ -5,43 +5,25 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/scrape.yml']
-permissions: {}
+    paths: ['.github/workflows/scrape.yml', '.github/verify_scrape.py']
+permissions:
+  contents: read
 concurrency:
   group: eventscout-scheduled-wake
   cancel-in-progress: false
 jobs:
   wake:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 32
     steps:
-      - name: Wake Render and check the durable schedule
-        run: |
-          python3 - <<'PY'
-          import datetime as dt
-          import json
-          import time
-          import urllib.request
-
-          url = "https://eventscout-mobilefirst.onrender.com/health/scrapers"
-          deadline = time.monotonic() + 1300
-          while time.monotonic() < deadline:
-              try:
-                  with urllib.request.urlopen(url, timeout=90) as response:
-                      state = json.load(response)
-                  now = dt.datetime.now(dt.timezone.utc)
-                  due = dt.datetime.fromisoformat(state["due"])
-                  print(now, state["status"], due, flush=True)
-                  if state["status"] == "completed" and due > now:
-                      rows = state["completed"]["sources"]
-                      if not rows:
-                          raise SystemExit("No collectors reported")
-                      for row in rows:
-                          print(row["source"], row["status"], row["inserted"])
-                      break
-              except (OSError, ValueError, KeyError) as error:
-                  print(type(error).__name__, flush=True)
-              time.sleep(30)
-          else:
-              raise SystemExit("Render did not complete the due scrape")
-          PY
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: wake
+        name: Wake Render and wait for the scheduled cycle
+        run: python3 .github/verify_scrape.py wake
+      - name: Install browser driver
+        run: python3 -m pip install playwright==1.51.0
+      - name: Verify production Explore in Chrome
+        if: always() && steps.wake.outcome == 'success'
+        run: python3 .github/verify_scrape.py verify

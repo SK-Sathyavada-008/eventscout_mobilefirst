@@ -55,6 +55,7 @@ class EventScoutScheduler:
     ):
         self.scraper_service = scraper_service or ScraperService()
         self.email_service = email_service or EmailService()
+        self.initialized_at = datetime.now(timezone.utc)
         self.scheduler = BackgroundScheduler()
 
         # Configurable intervals

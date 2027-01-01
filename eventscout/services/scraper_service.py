@@ -181,6 +181,7 @@ class ScraperService:
                     progress(reports)
                 if tech_events:
                     metrics = self.event_db.upsert_events(tech_events)
+                    report["inserted_ids"] = metrics.get("new_event_ids", [])
                     inserted = metrics.get("new_inserted", 0)
                     updated = metrics.get("existing_updated", 0)
                     total_active_events_count += len(tech_events)

@@ -175,6 +175,7 @@ def scraper_status():
     from eventscout.services.scrape_schedule import status as schedule_status
     scheduler = getattr(app.state, "scraper", None)
     return {"running": bool(scheduler and scheduler.scheduler.running),
+            "scheduler_initialized": getattr(scheduler, "initialized_at", None),
             **schedule_status(get_event_db())}
 
 
