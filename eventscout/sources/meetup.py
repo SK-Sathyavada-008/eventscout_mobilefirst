@@ -8,6 +8,7 @@ import json
 import logging
 import time
 from datetime import datetime
+from eventscout.processors.normalizer import parse_datetime_flexible, select_poster
 from typing import Any, Dict, List, Optional, Tuple
 from playwright.sync_api import sync_playwright, Response, Error as PlaywrightError
 
@@ -79,18 +80,11 @@ def parse_meetup_node(node: Dict[str, Any], index: int = 0) -> Optional[Event]:
         logger.warning("[WARNING] Skipping event at index %d ('%s'): missing organizer/group name.", index, title)
         return None
 
-    # 5. Poster Image URL (featuredEventPhoto -> displayPhoto -> None)
-    poster_image_url = None
-    featured_photo = node.get("featuredEventPhoto")
-    if isinstance(featured_photo, dict):
-        poster_image_url = _clean_str(featured_photo.get("highResUrl"))
+    featured = node.get("featuredEventPhoto") or {}
+    poster_image_url = select_poster(
+        [featured.get("highResUrl"), featured.get("baseUrl"), featured.get("url")], event_url
+    ) if isinstance(featured, dict) else None
 
-    if not poster_image_url:
-        display_photo = node.get("displayPhoto")
-        if isinstance(display_photo, dict):
-            poster_image_url = _clean_str(display_photo.get("highResUrl"))
-
-    # 6. Description & Pricing metadata
     description = _clean_str(node.get("description"))
     fee_settings = node.get("feeSettings") if isinstance(node.get("feeSettings"), dict) else {}
     is_free = not bool(fee_settings) or fee_settings.get("amount") in (0, None, 0.0)
@@ -107,18 +101,7 @@ def parse_meetup_node(node: Dict[str, Any], index: int = 0) -> Optional[Event]:
 
     group = node.get("group") if isinstance(node.get("group"), dict) else {}
     group_city = _clean_str(group.get("city")) if isinstance(group, dict) else None
-    group_loc = _clean_str(group.get("localized_location")) if isinstance(group, dict) else None
-    group_name = _clean_str(group.get("name")) if isinstance(group, dict) else ""
-
-    combined_node = f"{title} {event_url} {group_name or ''} {group_city or ''} {group_loc or ''} {venue_city or ''} {venue_name or ''}".lower()
-
-    if any(h in combined_node for h in ("hyderabad", "secunderabad", "cyberabad", "hitec city", "gachibowli", "madhapur", "t-hub", "vnrvjiet")):
-        venue_city = "Hyderabad"
-        country_clean = "India"
-        mode = "offline"
-        mode_location = "Offline - Hyderabad"
-        location_str = "Hyderabad, India"
-    elif event_type == "ONLINE" or "online" in combined_node or not venue:
+    if event_type == "ONLINE" or (not venue and event_type != "PHYSICAL"):
         mode = "online"
         mode_location = "Online"
         location_str = "Online"
@@ -135,6 +118,7 @@ def parse_meetup_node(node: Dict[str, Any], index: int = 0) -> Optional[Event]:
         title=title,
         event_url=event_url,
         date_time=date_time_obj,
+        end_date=parse_datetime_flexible(node.get("endTime") or node.get("endDate")),
         organizer=organizer,
         source="meetup",
         mode=mode,

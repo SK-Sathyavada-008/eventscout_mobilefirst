@@ -35,25 +35,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     showNoEvent();
   }
 
-  function fallbackFromTab(tab) {
-    if (!tab.title) {
-      showNoEvent();
-      return;
-    }
-    const detected = {
-      title: tab.title.replace(/ \| .*$/, ''),
-      date_time: new Date(Date.now() + 86400000 * 2).toISOString(),
-      organizer: new URL(tab.url).hostname.replace('www.', ''),
-      description: 'Discovered via EventScout Chrome Extension clipper.',
-      mode_location: 'Online',
-      event_url: tab.url,
-      is_free: true,
-      categories: ['Web Discovery'],
-    };
-    displayEvent(detected);
+  function fallbackFromTab() {
+    showNoEvent();
   }
 
   function displayEvent(event) {
+    if (!event.date_time || !Number.isFinite(Date.parse(event.date_time))) {
+      showNoEvent();
+      return;
+    }
     currentDetectedEvent = event;
     loadingView.classList.add('hidden');
     noEventView.classList.add('hidden');

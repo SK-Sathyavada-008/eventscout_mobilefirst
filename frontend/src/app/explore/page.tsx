@@ -1,5 +1,7 @@
 "use client";
 
+import { isActive, useFeedClock } from "@/utils/activeEvents";
+
 import { useEffect, useState, useMemo, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Event } from "@/types/event";
@@ -50,6 +52,9 @@ function ExploreContent() {
     }
   }, [user?.saved_event_ids]);
 
+  const nowMs = useFeedClock();
+  const preferences = JSON.stringify([user?.interests, user?.skills, user?.preferred_event_types, user?.preferred_modes]);
+
   // Fetch events
   useEffect(() => {
     let cancelled = false;
@@ -62,6 +67,7 @@ function ExploreContent() {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 12000);
         const res = await fetch(`${apiUrl}/events?sort_by=${sortBy}`, {
+          cache: "no-store",
           headers,
           signal: controller.signal,
         });
@@ -70,30 +76,9 @@ function ExploreContent() {
         if (!res.ok) throw new Error("Could not load events.");
 
         const data = await res.json();
-        let combined = Array.isArray(data) ? [...data] : [];
-
-        // Always merge with bundled fallback events so local Hyderabad flagship events (like DevFest)
-        // are never missing if the backend database hasn't finished syncing yet
-        try {
-          const fallbackRes = await fetch(`/fallback_events.json?v=${Date.now()}`);
-          if (fallbackRes.ok) {
-            const fallbackData = await fallbackRes.json();
-            if (Array.isArray(fallbackData)) {
-              const existingUrls = new Set(
-                combined.map((e) => (e.event_url || e.source_event_id || e.id || e.title || "").toLowerCase().trim())
-              );
-              for (const fb of fallbackData) {
-                const key = (fb.event_url || fb.source_event_id || fb.id || fb.title || "").toLowerCase().trim();
-                if (key && !existingUrls.has(key)) {
-                  combined.push(fb);
-                  existingUrls.add(key);
-                }
-              }
-            }
-          }
-        } catch {}
-
-        setEvents(combined);
+        if (cancelled) return;
+        if (!Array.isArray(data)) throw new Error("Invalid event feed");
+        setEvents(data);
         setError(null);
       } catch (err: any) {
         if (cancelled) return;
@@ -102,6 +87,7 @@ function ExploreContent() {
           const fallbackRes = await fetch(`/fallback_events.json?v=${Date.now()}`);
           if (fallbackRes.ok) {
             const fallbackData = await fallbackRes.json();
+            if (cancelled || !Array.isArray(fallbackData)) return;
             setEvents(fallbackData);
             setError(null);
             return;
@@ -115,7 +101,7 @@ function ExploreContent() {
 
     fetchEvents();
     return () => { cancelled = true; };
-  }, [apiUrl, sortBy, token]);
+  }, [apiUrl, sortBy, token, preferences]);
 
   // Handle Save / Unsave
   const handleToggleSave = useCallback(
@@ -165,6 +151,7 @@ function ExploreContent() {
   // Filtered Events
   const filteredEvents = useMemo(() => {
     return events.filter((ev) => {
+      if (!isActive(ev, nowMs)) return false;
       // Category chip filter
       if (selectedCategoryChip === "Hackathons" && !isHackathon(ev)) return false;
       if (selectedCategoryChip === "Workshops" && !isWorkshop(ev)) return false;
@@ -210,7 +197,7 @@ function ExploreContent() {
         ev.source?.toLowerCase().includes(q)
       );
     });
-  }, [events, selectedCategoryChip, selectedMode, selectedLocation, selectedPrice, selectedSource, searchQuery]);
+  }, [nowMs, events, selectedCategoryChip, selectedMode, selectedLocation, selectedPrice, selectedSource, searchQuery]);
 
   // Active filter count
   const activeFiltersCount = useMemo(() => {

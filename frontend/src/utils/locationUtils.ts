@@ -14,7 +14,7 @@ export interface LocationOption {
 }
 
 export const LOCATION_OPTIONS: LocationOption[] = [
-  { id: "All", label: "All (Hyderabad & Online)" },
+  { id: "All", label: "All locations" },
   { id: "Hyderabad", label: "Hyderabad" },
   { id: "Online", label: "Online" },
   { id: "India", label: "India (Other)" },
@@ -205,9 +205,7 @@ export function classifyEventLocation(event: Event): LocationCategory {
  */
 export function matchLocationFilter(event: Event, selectedLocation: string): boolean {
   if (!selectedLocation || selectedLocation.toLowerCase() === "all") {
-    // Focus on Hyderabad and Online events as the primary application focus
-    const category = classifyEventLocation(event);
-    return category === "Hyderabad" || category === "Online";
+    return true;
   }
   if (selectedLocation.toLowerCase() === "everywhere" || selectedLocation.toLowerCase() === "worldwide") {
     return true;

@@ -47,7 +47,7 @@ class ScraperService:
         self.event_db = event_db or EventDatabase()
         self.normalizer = EventNormalizer()
         self.tech_filter = TechnicalEventFilter()
-        self.deduplicator = EventDeduplicator()
+
 
     def run_pipeline(self, max_pages: int = 4) -> Dict[str, Any]:
         """
@@ -82,6 +82,7 @@ class ScraperService:
 
         import time
 
+        deduplicator = EventDeduplicator()
         # Scrape each enabled source with strict failure isolation
         for source in enabled_sources:
             source_id = source.get("id") or source.get("_id")
@@ -110,9 +111,9 @@ class ScraperService:
                 # 4. Filter expired, duplicates, and non-technical
                 tech_events = []
                 for ev in normalized:
-                    if EventDatabase.is_expired(ev.date_time):
+                    if EventDatabase.is_expired(ev.end_date or ev.date_time):
                         continue
-                    if self.deduplicator.is_duplicate(ev):
+                    if deduplicator.is_duplicate(ev):
                         continue
                     is_tech, matched_cats = self.tech_filter.classify(ev.title, ev.description or "", ev.organizer or source_name)
                     if is_tech:

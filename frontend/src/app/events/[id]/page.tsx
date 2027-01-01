@@ -1,5 +1,7 @@
 "use client";
 
+import { isActive } from "@/utils/activeEvents";
+
 import { useEffect, useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
@@ -57,22 +59,7 @@ export default function EventDetailPage() {
       };
 
       try {
-        // 1. Check cached events in localStorage first
-        if (typeof window !== "undefined") {
-          const cached = localStorage.getItem("eventscout_cached_events");
-          if (cached) {
-            try {
-              const list: Event[] = JSON.parse(cached);
-              const found = list.find(isMatch);
-              if (found) {
-                setEvent(found);
-                setLoading(false);
-                return;
-              }
-            } catch {}
-          }
-        }
-
+        setEvent(null);
         // 2. Fetch from API
         try {
           const headers: Record<string, string> = {};
@@ -80,12 +67,8 @@ export default function EventDetailPage() {
           const res = await fetch(`${apiUrl}/events`, { headers });
           if (res.ok) {
             const list: Event[] = await res.json();
-            const found = list.find(isMatch);
-            if (found) {
-              setEvent(found);
-              setLoading(false);
-              return;
-            }
+            setEvent(list.find(e => isMatch(e) && isActive(e)) ?? null);
+            return;
           }
         } catch (apiErr) {
           console.warn("API unreachable, trying fallback:", apiErr);
@@ -95,15 +78,11 @@ export default function EventDetailPage() {
         const fbRes = await fetch("/fallback_events.json");
         if (fbRes.ok) {
           const list: Event[] = await fbRes.json();
-          const found = list.find(isMatch);
+          const found = list.find(e => isMatch(e) && isActive(e));
           if (found) {
             setEvent(found);
             setLoading(false);
             return;
-          }
-          // If direct ID didn't match, fallback to first item
-          if (list.length > 0) {
-            setEvent(list[0]);
           }
         }
       } catch (err) {

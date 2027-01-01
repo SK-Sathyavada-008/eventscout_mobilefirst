@@ -152,16 +152,14 @@ class TestTimelineDeadlines(unittest.TestCase):
         self.assertIsNotNone(ev.date_time)
 
     def test_8_missing_dates(self):
-        """8. Missing date string does not crash and provides sensible fallback."""
+        """8. Skip events with no verifiable date."""
         raw = {
             "title": "TBA Event",
             "url": "https://example.com/tba",
             "organizer": "Unknown",
         }
         ev = self.normalizer.normalize(raw)
-        self.assertIsNotNone(ev)
-        self.assertIsNotNone(ev.date_time)
-        self.assertIsNotNone(ev.start_date)
+        self.assertIsNone(ev)
 
     def test_9_multiple_events_sorted_by_deadline(self):
         """9. Ranking service sorts by next relevant deadline."""
@@ -186,7 +184,7 @@ class TestTimelineDeadlines(unittest.TestCase):
     def test_11_malformed_date_does_not_crash(self):
         """11. Malformed date string does not crash parser."""
         dt = parse_datetime_flexible("invalid-garbage-date")
-        self.assertIsNotNone(dt)  # Fallback to now + 7 days
+        self.assertIsNone(dt)
         start, end = parse_date_range("invalid - range - foo")
         self.assertIsNone(start)
         self.assertIsNone(end)

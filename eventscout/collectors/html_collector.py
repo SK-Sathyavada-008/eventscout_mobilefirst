@@ -64,7 +64,7 @@ class HtmlCollector(BaseCollector):
                                 else:
                                     is_event = "Event" in str(type_val)
 
-                                if is_event and cand.get("name"):
+                                if is_event and cand.get("name") and "EventCancelled" not in str(cand.get("eventStatus")):
                                     organizer_val = cand.get("organizer", {})
                                     org_name = organizer_val.get("name") if isinstance(organizer_val, dict) else str(organizer_val)
                                     location_val = cand.get("location", {})
@@ -74,6 +74,7 @@ class HtmlCollector(BaseCollector):
                                         "title": cand.get("name"),
                                         "event_url": cand.get("url") or target_url,
                                         "date_time": cand.get("startDate"),
+                                        "end_date": cand.get("endDate"),
                                         "description": cand.get("description"),
                                         "organizer": org_name or self.source_name,
                                         "mode_location": loc_str or "Online",

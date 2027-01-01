@@ -102,6 +102,13 @@ class EventDatabase:
 
         return dt <= reference_time
 
+    @staticmethod
+    def event_expired(doc, reference_time=None):
+        from eventscout.processors.normalizer import parse_datetime_flexible
+        start = parse_datetime_flexible(doc.get("start_date")) or parse_datetime_flexible(doc.get("date_time"))
+        end = parse_datetime_flexible(doc.get("end_date"))
+        return not start or EventDatabase.is_expired(end or start, reference_time)
+
     def delete_expired_events(self, reference_time: Optional[datetime] = None) -> int:
         """
         Removes events from the database whose event date_time has passed.
@@ -110,9 +117,9 @@ class EventDatabase:
         col = self.get_collection()
         expired_ids = []
 
-        for doc in col.find({}, {"_id": 1, "date_time": 1}):
+        for doc in col.find({}, {"_id": 1, "date_time": 1, "start_date": 1, "end_date": 1}):
             dt_val = doc.get("date_time")
-            if dt_val and self.is_expired(dt_val, reference_time=reference_time):
+            if self.is_expired(doc.get("end_date") or doc.get("start_date") or dt_val, reference_time):
                 expired_ids.append(doc["_id"])
 
         if expired_ids:
@@ -122,7 +129,7 @@ class EventDatabase:
 
         return 0
 
-    def upsert_events(self, events: List[Event]) -> Dict[str, int]:
+    def upsert_events(self, events: List[Event], *, insert_only: bool = False) -> Dict[str, int]:
         """
         Performs an idempotent bulk upsert into MongoDB.
         Uses (source, source_event_id) as the stable identity key.
@@ -149,18 +156,11 @@ class EventDatabase:
                 "source_event_id": event_id,
             }
 
-            operations.append(
-                UpdateOne(
-                    filter_query,
-                    {
-                        "$set": doc,
-                        "$setOnInsert": {
-                            "created_at": datetime.now(timezone.utc).isoformat()
-                        },
-                    },
-                    upsert=True,
-                )
-            )
+            created = {"created_at": datetime.now(timezone.utc).isoformat()}
+            update = {"$setOnInsert": {**doc, **created}} if insert_only else {
+                "$set": doc, "$setOnInsert": created
+            }
+            operations.append(UpdateOne(filter_query, update, upsert=True))
 
         result = col.bulk_write(operations, ordered=False)
 
@@ -198,9 +198,10 @@ class EventDatabase:
         for doc in raw_docs:
             dt_val = doc.get("date_time")
             # Exclude expired events
-            if dt_val and self.is_expired(dt_val, reference_time=reference_time):
+            if self.event_expired(doc, reference_time):
                 continue
 
+            doc["date_time"] = doc.get("start_date") or dt_val
             # Convert ObjectId to string
             if "_id" in doc:
                 doc["id"] = str(doc["_id"])
@@ -366,16 +367,18 @@ class EventDatabase:
 
         for doc in raw_docs:
             dt_val = doc.get("date_time")
-            if dt_val and self.is_expired(dt_val, reference_time=reference_time):
+            if self.event_expired(doc, reference_time):
                 continue
 
             if "_id" in doc:
                 doc["id"] = str(doc["_id"])
                 doc["_id"] = str(doc["_id"])
 
+            doc["date_time"] = doc.get("start_date") or dt_val
             for dt_key in ("date_time", "start_date", "end_date", "registration_deadline", "submission_deadline"):
                 if isinstance(doc.get(dt_key), datetime):
-                    doc[dt_key] = doc[dt_key].isoformat()
+                    dt = doc[dt_key]
+                    doc[dt_key] = (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat()
 
             if "organizer" in doc and "organization" not in doc:
                 doc["organization"] = doc["organizer"]
@@ -400,11 +403,6 @@ class EventDatabase:
             if location and location.strip().lower() not in ("all", "everywhere", "worldwide"):
                 if not match_location_filter(doc, location):
                     continue
-            elif not location or location.strip().lower() == "all":
-                # Application focus: Hyderabad and Online events as the primary focus
-                if not match_location_filter(doc, "all"):
-                    continue
-
             active_events.append(doc)
 
         # Apply multi-signal ranking and sorting

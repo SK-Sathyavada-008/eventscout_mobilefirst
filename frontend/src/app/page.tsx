@@ -1,5 +1,7 @@
 "use client";
 
+import { isActive, useFeedClock } from "@/utils/activeEvents";
+
 import { useEffect, useState, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -53,8 +55,11 @@ export default function DiscoverPage() {
 
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+  const nowMs = useFeedClock();
+  const preferences = JSON.stringify([user?.interests, user?.skills, user?.preferred_event_types, user?.preferred_modes]);
+
   // Fetch events — only re-fetch when auth is resolved and token actually changes meaningfully
-  const isAuthLoading = (useAuth as any)?.isLoading;
+
   useEffect(() => {
     let cancelled = false;
     async function fetchEvents() {
@@ -66,6 +71,7 @@ export default function DiscoverPage() {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 12000); // 12s timeout
         const res = await fetch(`${apiUrl}/events?sort_by=recommended`, {
+          cache: "no-store",
           headers,
           signal: controller.signal,
         });
@@ -74,35 +80,15 @@ export default function DiscoverPage() {
         if (!res.ok) throw new Error("Failed to load events from server.");
 
         const data = await res.json();
-        let combined = Array.isArray(data) ? [...data] : [];
-
-        // Always merge with bundled fallback events so local Hyderabad flagship events (like DevFest)
-        // are never missing if the backend database hasn't finished syncing yet
-        try {
-          const fallbackRes = await fetch(`/fallback_events.json?v=${Date.now()}`);
-          if (fallbackRes.ok) {
-            const fallbackData = await fallbackRes.json();
-            if (Array.isArray(fallbackData)) {
-              const existingUrls = new Set(
-                combined.map((e) => (e.event_url || e.source_event_id || e.id || e.title || "").toLowerCase().trim())
-              );
-              for (const fb of fallbackData) {
-                const key = (fb.event_url || fb.source_event_id || fb.id || fb.title || "").toLowerCase().trim();
-                if (key && !existingUrls.has(key)) {
-                  combined.push(fb);
-                  existingUrls.add(key);
-                }
-              }
-            }
-          }
-        } catch {}
-
-        setEvents(combined);
+        if (cancelled) return;
+        if (!Array.isArray(data)) throw new Error("Invalid event feed");
+        setEvents(data);
+        setIsOffline(false);
         setError(null);
 
         // Cache events locally for offline support
         if (typeof window !== "undefined") {
-          localStorage.setItem("eventscout_cached_events", JSON.stringify(combined));
+          localStorage.setItem("eventscout_cached_events", JSON.stringify(data));
         }
       } catch (err: any) {
         if (cancelled) return;
@@ -112,6 +98,7 @@ export default function DiscoverPage() {
           const fallbackRes = await fetch(`/fallback_events.json?v=${Date.now()}`);
           if (fallbackRes.ok) {
             const fallbackData = await fallbackRes.json();
+            if (cancelled || !Array.isArray(fallbackData)) return;
             if (Array.isArray(fallbackData) && fallbackData.length > 0) {
               setEvents(fallbackData);
               if (typeof window !== "undefined") {
@@ -149,7 +136,7 @@ export default function DiscoverPage() {
     return () => { cancelled = true; };
   // Re-fetch only when token meaningfully changes (not just undefined -> null)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiUrl, token]);
+  }, [apiUrl, token, preferences]);
 
   // Handle Save / Unsave
   const handleToggleSave = useCallback(
@@ -194,14 +181,7 @@ export default function DiscoverPage() {
     [apiUrl, token, user, refreshUser, updateUser, router]
   );
 
-  // Focus on Hyderabad and Online events as the primary application focus
-  const focusEvents = useMemo(() => {
-    const hydOrOnline = events.filter((ev) => {
-      const cat = classifyEventLocation(ev);
-      return cat === "Hyderabad" || cat === "Online";
-    });
-    return hydOrOnline.length > 0 ? hydOrOnline : events;
-  }, [events]);
+  const focusEvents = useMemo(() => events.filter(ev => isActive(ev, nowMs)), [events, nowMs]);
 
   // Filter by Category first
   const categoryFilteredEvents = useMemo(() => {
@@ -239,19 +219,11 @@ export default function DiscoverPage() {
         return false;
       }
     });
-    // Fallback to top picks if no events this week
-    if (urgent.length === 0) {
-      return categoryFilteredEvents.slice(0, 5);
-    }
     return urgent.slice(0, 6);
   }, [categoryFilteredEvents]);
 
-  // Recommended for You (Intelligent ranking scores)
-  const recommendedEvents = useMemo(() => {
-    return [...categoryFilteredEvents]
-      .sort((a, b) => (b.ranking_score || 0) - (a.ranking_score || 0))
-      .slice(0, 8);
-  }, [categoryFilteredEvents]);
+  // Preserve the personalized order returned by the API.
+  const recommendedEvents = categoryFilteredEvents;
 
   // Dedicated In-Person Hyderabad Events Showcase
   const hyderabadEvents = useMemo(() => {

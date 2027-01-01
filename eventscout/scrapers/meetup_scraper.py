@@ -191,7 +191,7 @@ def scrape_meetup_events(
     active_events = []
     expired_in_batch = 0
     for ev in unique_events:
-        if EventDatabase.is_expired(ev.date_time):
+        if EventDatabase.is_expired(ev.end_date or ev.date_time):
             expired_in_batch += 1
         else:
             active_events.append(ev)

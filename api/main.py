@@ -70,20 +70,15 @@ async def lifespan(app: FastAPI):
             event_objs = []
             for item in raw_events:
                 try:
-                    dt_str = item.get("date_time")
-                    dt_val = None
-                    if dt_str:
-                        s = str(dt_str).strip()
-                        if s.endswith("Z"):
-                            s = s[:-1] + "+00:00"
-                        dt_val = datetime.fromisoformat(s)
-                    if not dt_val:
-                        dt_val = datetime.now(timezone.utc)
-
+                    from eventscout.processors.normalizer import parse_datetime_flexible
+                    dt_val = parse_datetime_flexible(item.get("start_date") or item.get("date_time"))
+                    end = parse_datetime_flexible(item.get("end_date"))
+                    if not dt_val or EventDatabase.is_expired(end or dt_val):
+                        continue
                     ev_obj = Event(
                         title=item.get("title", "Untitled Event"),
                         event_url=item.get("event_url") or item.get("registration_url") or "",
-                        date_time=dt_val,
+                        date_time=dt_val, start_date=dt_val, end_date=end,
                         organizer=item.get("organizer") or item.get("organization") or "Tech Community",
                         source=item.get("source") or "community",
                         mode=item.get("mode") or "online",
@@ -106,7 +101,7 @@ async def lifespan(app: FastAPI):
                     logger.debug("Skipping item in seed sync: %s", ex_item)
 
             if event_objs:
-                metrics = ev_db.upsert_events(event_objs)
+                metrics = ev_db.upsert_events(event_objs, insert_only=True)
                 logger.info("Startup sync successfully loaded %d events into MongoDB: %s", len(event_objs), metrics)
     except Exception as e:
         logger.warning("Could not sync bundled events on startup: %s", e)
@@ -213,20 +208,15 @@ async def sync_bundled_events():
     event_objs = []
     for item in raw_events:
         try:
-            dt_str = item.get("date_time")
-            dt_val = None
-            if dt_str:
-                s = str(dt_str).strip()
-                if s.endswith("Z"):
-                    s = s[:-1] + "+00:00"
-                dt_val = datetime.fromisoformat(s)
-            if not dt_val:
-                dt_val = datetime.now(timezone.utc)
-
+            from eventscout.processors.normalizer import parse_datetime_flexible
+            dt_val = parse_datetime_flexible(item.get("start_date") or item.get("date_time"))
+            end = parse_datetime_flexible(item.get("end_date"))
+            if not dt_val or EventDatabase.is_expired(end or dt_val):
+                continue
             ev_obj = Event(
                 title=item.get("title", "Untitled Event"),
                 event_url=item.get("event_url") or item.get("registration_url") or "",
-                date_time=dt_val,
+                date_time=dt_val, start_date=dt_val, end_date=end,
                 organizer=item.get("organizer") or item.get("organization") or "Tech Community",
                 source=item.get("source") or "community",
                 mode=item.get("mode") or "online",
@@ -248,7 +238,7 @@ async def sync_bundled_events():
         except Exception as ex_item:
             logger.debug("Skipping item in seed sync: %s", ex_item)
 
-    metrics = db.upsert_events(event_objs)
+    metrics = db.upsert_events(event_objs, insert_only=True)
     return {
         "status": "success",
         "synced_file": chosen_path,
@@ -329,7 +319,7 @@ async def save_event_from_extension(
         except Exception:
             pass
     if not dt_val:
-        dt_val = datetime.now(timezone.utc)
+        raise HTTPException(status_code=422, detail="A valid event start time is required.")
 
     loc_meta = normalize_event_location({
         "mode": request.mode,

@@ -158,7 +158,7 @@ class RankingService:
             skill_score_boost = 0.0
             for skill in user_skills:
                 if skill:
-                    occurrences = len(re.findall(r"\b" + re.escape(skill) + r"\b", combined_text))
+                    occurrences = len(re.findall(r"(?<!\w)" + re.escape(skill) + r"(?!\w)", combined_text))
                     if occurrences > 0:
                         matched_skills.append(skill)
                         skill_score_boost += 0.15 + (min(occurrences, 3) * 0.03)
@@ -179,7 +179,7 @@ class RankingService:
             # Preferred mode bonus (Online vs In-person)
             event_mode = (event.get("mode_location") or event.get("location") or "Online").lower()
             for pmode in user_modes:
-                if pmode in event_mode:
+                if pmode and (pmode in event_mode or (pmode in {"in-person", "offline", "in_person"} and event.get("mode") in {"offline", "in-person", "in_person"})):
                     personalization_score = min(1.0, personalization_score + 0.05)
                     break
 

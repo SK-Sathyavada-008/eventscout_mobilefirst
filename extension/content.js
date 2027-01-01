@@ -40,7 +40,7 @@
 
             return {
               title: item.name || document.title,
-              date_time: item.startDate || new Date().toISOString(),
+              date_time: item.startDate || null,
               organizer: organizer,
               description: item.description || '',
               mode_location: location,
@@ -86,7 +86,7 @@
 
     return {
       title: title.replace(/ \| .*$/, '').replace(/ - .*$/, '').trim(),
-      date_time: new Date(Date.now() + 86400000 * 3).toISOString(), // 3 days ahead placeholder if unparsed
+      date_time: document.querySelector('[itemprop="startDate"]')?.getAttribute("datetime") || null,
       organizer: siteName,
       description: description.slice(0, 300),
       mode_location: location,

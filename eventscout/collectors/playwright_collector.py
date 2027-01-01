@@ -6,6 +6,7 @@ with resilient fallbacks for single-page applications and varying website struct
 import logging
 import time
 from typing import Any, Dict, List, Optional
+from eventscout.processors.normalizer import parse_datetime_flexible, select_poster
 from urllib.parse import urljoin
 
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
@@ -178,26 +179,6 @@ class PlaywrightCollector(BaseCollector):
                                                 val = line
                                                 break
 
-                                elif field_name in ("poster_image_url", "image"):
-                                    all_imgs = card.query_selector_all("img[src]")
-                                    for img_el in all_imgs:
-                                        src = img_el.get_attribute("src") or ""
-                                        src_lower = src.lower()
-                                        # Skip avatars, profile photos, attendee icons
-                                        if any(k in src_lower for k in ("avatar", "/users/", "/user/", "profile", "attendee", "gravatar", "author", "icon")):
-                                            continue
-                                        val = urljoin(page.url, src)
-                                        break
-
-                                elif field_name in ("date_time", "date"):
-                                    d_candidates = card.query_selector_all("time, [class*='date'], [class*='deadline'], [class*='time'], p, span")
-                                    for d_el in d_candidates:
-                                        d_text = (d_el.inner_text() or "").strip()
-                                        if d_text and not d_text.lower().startswith("http") and len(d_text) < 100:
-                                            # Check if text contains typical date indicators (months, numbers, 'left')
-                                            val = d_text
-                                            break
-
                                 elif field_name in ("mode_location", "location", "venue", "city"):
                                     loc_candidates = card.query_selector_all(
                                         "[class*='location'], [class*='venue'], [class*='city'], [class*='place'], [class*='address'], "
@@ -225,9 +206,32 @@ class PlaywrightCollector(BaseCollector):
                                     event_data["title"] = line
                                     break
 
-                        # If date_time looks like a URL, clear it so normalizer can assign default
-                        if event_data.get("date_time") and str(event_data.get("date_time")).lower().startswith("http"):
-                            event_data["date_time"] = None
+                        # Prefer machine-readable starts over broad legacy selectors.
+                        time_el = card.query_selector('[itemprop="startDate"], time[datetime]:not([itemprop="endDate"])')
+                        start = (time_el.get_attribute("datetime") or time_el.get_attribute("content")) if time_el else None
+                        if parse_datetime_flexible(start):
+                            event_data["date_time"] = start
+                        elif not parse_datetime_flexible(event_data.get("date_time")):
+                            for el in card.query_selector_all("time, [class*='date'], [class*='start'], span, p"):
+                                value = (el.inner_text() or "").strip()
+                                if len(value) < 100 and not value.isdigit() and parse_datetime_flexible(value):
+                                    event_data["date_time"] = value
+                                    break
+
+                        candidates = []
+                        for img in card.query_selector_all("img"):
+                            label = " ".join(img.get_attribute(k) or "" for k in ("alt", "class")).lower()
+                            if any(k in label for k in ("avatar", "profile", "logo", "attendee", "icon")):
+                                continue
+                            src = img.get_attribute("data-src") or img.get_attribute("data-original") or img.get_attribute("src")
+                            poster = select_poster(src, page.url)
+                            if poster:
+                                priority = any(k in label for k in ("banner", "cover", "poster", "event"))
+                                candidates.append((priority, poster))
+                        if candidates:
+                            event_data["poster_image_url"] = max(candidates, key=lambda item: item[0])[1]
+                        elif card.query_selector("img"):
+                            event_data["poster_image_url"] = None
 
                         # If location / mode_location is not yet found, attempt extraction from card
                         if not event_data.get("mode_location") and not event_data.get("location"):

@@ -6,12 +6,27 @@ import logging
 import re
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
 
 from eventscout.models.event import Event
 from eventscout.utils.location_utils import normalize_event_location
 
 logger = logging.getLogger("EventNormalizer")
+
+
+def select_poster(images, base_url):
+    for image in images if isinstance(images, list) else [images]:
+        if isinstance(image, dict):
+            image = image.get("contentUrl") or image.get("url")
+        if not isinstance(image, str) or not image.strip():
+            continue
+        url = urljoin(base_url, image.strip())
+        if urlparse(url).scheme in ("http", "https") and not any(
+            key in url.lower() for key in ("avatar", "/users/", "/user/", "profile", "attendee",
+                                           "gravatar", "author", "logo", "favicon", "placeholder")
+        ):
+            return url
+    return None
 
 
 def parse_datetime_flexible(val: Any) -> Optional[datetime]:
@@ -73,7 +88,8 @@ def parse_datetime_flexible(val: Any) -> Optional[datetime]:
         "%B %d, %Y",
         "%a %b %d %Y",
         "%a, %b %d, %Y, %I:%M %p",
-        "%a, %b %d, %I:%M %p",
+        "%d %B %Y",
+        "%d %b %Y",
         "%A, %B %d, %Y",
         "%m/%d/%Y %H:%M:%S",
         "%m/%d/%Y",
@@ -138,9 +154,7 @@ def parse_datetime_flexible(val: Any) -> Optional[datetime]:
         elif "hour" in unit:
             return now + timedelta(hours=num)
 
-    # If all parsing fails, return a default future date (e.g. 7 days from now) with warning
-    logger.warning("Unable to parse date string '%s'. Defaulting to 7 days from now.", val_str)
-    return now + timedelta(days=7)
+    return None
 
 
 def parse_date_range(val_str: str) -> Tuple[Optional[datetime], Optional[datetime]]:
@@ -162,6 +176,8 @@ def parse_date_range(val_str: str) -> Tuple[Optional[datetime], Optional[datetim
             if "," not in start_part:
                 start_part = f"{start_part}, {end_dt.year}"
             start_dt = datetime.strptime(start_part, "%b %d, %Y").replace(tzinfo=timezone.utc)
+            if start_dt > end_dt and "," not in m1.group(1):
+                start_dt = start_dt.replace(year=end_dt.year - 1)
             return start_dt, end_dt
         except Exception:
             pass
@@ -214,10 +230,11 @@ class EventNormalizer:
         title = re.sub(r"\s*-\s*Devfolio.*$", "", title, flags=re.I).strip()
 
         # 2. Event URL (Mandatory)
-        event_url = raw_item.get("event_url") or raw_item.get("url") or source_meta.get("url") or ""
+        event_url = raw_item.get("event_url") or raw_item.get("url") or ""
         if not event_url:
             return None
 
+        event_url = urljoin(source_meta.get("url") or "", event_url)
         # 3. Date, End Date, Deadlines & Timeline
         start_date = None
         end_date = None
@@ -251,13 +268,16 @@ class EventNormalizer:
                 if is_sub_period and not submission_deadline:
                     start_date = start_date or r_start
                     submission_deadline = r_end
+                    end_date = end_date or r_end
                 else:
                     start_date = start_date or r_start
                     end_date = end_date or r_end
 
+        if not start_date and isinstance(raw_dt, str) and re.search(r"\b(left|remaining|deadline)\b", raw_dt, re.I):
+            return None
         date_time = start_date or parse_datetime_flexible(raw_dt)
         if not date_time:
-            date_time = datetime.now(timezone.utc) + timedelta(days=7)
+            return None
         if not start_date:
             start_date = date_time
 
@@ -315,25 +335,7 @@ class EventNormalizer:
             source_event_id = event_url
 
         registration_url = raw_item.get("registration_url") or event_url
-        poster_image_url = raw_item.get("poster_image_url") or raw_item.get("image")
-        
-        # Discard profile avatars, user photos, and attendee portraits from being treated as event posters
-        if poster_image_url:
-            img_lower = str(poster_image_url).lower()
-            if any(k in img_lower for k in ("avatar", "/users/", "/user/", "profile", "attendee", "gravatar", "author")):
-                poster_image_url = None
-
-        description = raw_item.get("description")
-        if description:
-            description = str(description).strip()
-            if description.startswith("http://") or description.startswith("https://"):
-                description = None
-
-        # If description is missing but source is a hackathon platform, provide informative technical fallback
-        if not description:
-            source_type = source_meta.get("source_type", "")
-            if "hackathon" in source_type.lower() or "hackathon" in source_name.lower():
-                description = f"Technical hackathon opportunity hosted on {source_name}."
+        poster_image_url = select_poster(raw_item.get("poster_image_url") or raw_item.get("image"), event_url)
 
         return Event(
             title=title,
