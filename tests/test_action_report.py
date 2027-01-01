@@ -20,3 +20,16 @@ def test_scheduled_verification(tmp_path, monkeypatch):
     row["status"] = "ok"
     state["registry"]["missing"] = {}
     assert report(state, {"a" * 24})
+
+
+def test_retry_only_skips_a_verified_scheduled_cycle():
+    mod = runpy.run_path(str(Path(__file__).parents[1] / ".github/verify_scrape.py"))
+    stamp = mod["stamp"]
+    slot = mod["cycle_slot"](stamp("2027-01-02T00:05:00Z"))
+    assert slot == stamp("2027-01-01T19:41:00Z")
+    assert mod["cycle_slot"](stamp("2027-01-01T20:57:00Z")) == slot
+    good = dict(event="schedule", conclusion="success", created_at="2027-01-01T19:44:00Z")
+    runs = [dict(good, event="push"), dict(good, conclusion="failure"),
+            dict(good, created_at="2027-01-01T13:41:00Z")]
+    assert mod["successful_run"](runs, slot) is None
+    assert mod["successful_run"](runs + [good], slot) == good

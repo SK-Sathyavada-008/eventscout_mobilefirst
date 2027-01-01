@@ -24,10 +24,41 @@ def stamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def cycle_slot(now):
+    anchor = now.replace(hour=1, minute=41, second=0, microsecond=0)
+    period = timedelta(hours=6)
+    return anchor + ((now - anchor) // period) * period
+
+
+def successful_run(runs, slot):
+    # Use the earliest successful scheduled job so later skips link to its report.
+    return min((run for run in runs if run["event"] == "schedule"
+                and run["conclusion"] == "success" and slot <= stamp(run["created_at"]) < slot + timedelta(hours=6)),
+               key=lambda run: run["created_at"], default=None)
+
+
+def prior_report(slot):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    url = f"https://api.github.com/repos/{repo}/actions/workflows/scrape.yml/runs?event=schedule&per_page=20"
+    request = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"]})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return successful_run(json.load(response)["workflow_runs"], slot)
+    except (OSError, ValueError, KeyError):
+        # A GitHub API failure must never prevent a wake attempt.
+        return None
+
+
 def wake():
     first = datetime.now(timezone.utc)
-    slot = first.replace(hour=1, minute=41, second=0, microsecond=0)
-    slot += ((first - slot) // timedelta(hours=6)) * timedelta(hours=6)
+    slot = cycle_slot(first)
+    if SCHEDULED:
+        previous = prior_report(slot)
+        if previous:
+            summary(f"Already verified this cycle. [Open the scraper report]({previous['html_url']}).")
+            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                print("skip=true", file=output)
+            return
     deadline = time.monotonic() + 1300
     state = {}
     summary(f"## EventScout · {os.environ.get('GITHUB_EVENT_NAME')} · {first:%Y-%m-%d %H:%M UTC}")
