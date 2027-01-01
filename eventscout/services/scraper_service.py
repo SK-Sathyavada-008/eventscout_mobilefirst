@@ -102,7 +102,11 @@ class ScraperService:
                 collector = get_collector_for_source(source)
 
                 # 2. Extract raw events
-                raw_items = collector.collect(max_pages=max_pages)
+                if source_name.lower() == "devpost":
+                    from eventscout.collectors.devpost import collect_devpost
+                    raw_items = collect_devpost(max_pages)
+                else:
+                    raw_items = collector.collect(max_pages=max_pages)
                 logger.info("[SOURCE] %s → %d raw items extracted", source_name, len(raw_items))
 
                 # 3. Normalize into Event domain models

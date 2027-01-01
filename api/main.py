@@ -106,6 +106,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Could not sync bundled events on startup: %s", e)
 
+    import os
+    if os.getenv("RENDER_EXTERNAL_HOSTNAME") == "eventscout-mobilefirst.onrender.com":
+        try:
+            from eventscout.database.repair_generated_dates import repair
+            repair(get_event_db())
+        except Exception:
+            logger.exception("Event date repair failed")
+
     yield
 
     if scheduler:
@@ -156,7 +164,7 @@ async def health_check():
     """
     Returns a simple health check response to verify the API is running.
     """
-    return {"status": "ok", "message": "EventScout API is running"}
+    return {"status": "ok", "message": "EventScout API is running", "feed_version": 2}
 
 
 class ExtensionSaveRequest(BaseModel):

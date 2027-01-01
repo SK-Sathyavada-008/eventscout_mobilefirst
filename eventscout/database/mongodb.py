@@ -105,6 +105,8 @@ class EventDatabase:
     @staticmethod
     def event_expired(doc, reference_time=None):
         from eventscout.processors.normalizer import parse_datetime_flexible
+        if doc.get("quarantined_generated_date"):
+            return True
         start = parse_datetime_flexible(doc.get("start_date")) or parse_datetime_flexible(doc.get("date_time"))
         end = parse_datetime_flexible(doc.get("end_date"))
         return not start or EventDatabase.is_expired(end or start, reference_time)
@@ -158,7 +160,7 @@ class EventDatabase:
 
             created = {"created_at": datetime.now(timezone.utc).isoformat()}
             update = {"$setOnInsert": {**doc, **created}} if insert_only else {
-                "$set": doc, "$setOnInsert": created
+                "$set": doc, "$setOnInsert": created, "$unset": {"quarantined_generated_date": ""}
             }
             operations.append(UpdateOne(filter_query, update, upsert=True))
 
