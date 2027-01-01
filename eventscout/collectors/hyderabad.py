@@ -39,7 +39,7 @@ SOURCES = {
         "confq": "https://confq.com/"
     },
     "unstop": {
-        "unhyd": "https://unstop.com/hackathons?location=Hyderabad"
+        "unhyd": "https://unstop.com/hackathons/amp"
     }
 }
 
@@ -188,6 +188,9 @@ def unstop_events(html):
 
 
 def collect_local(provider, fetch=fetch_page):
+    if provider == "unstop":
+        from eventscout.collectors.unstop import collect_unstop
+        return collect_unstop(fetch)
     found = {}
     loaded = 0
     for key, url in SOURCES[provider].items():
@@ -198,22 +201,6 @@ def collect_local(provider, fetch=fetch_page):
                 rows = gdg_chapter(html, fetch)
             elif provider == IIT:
                 rows = iit_events(html)
-            elif provider == "unstop":
-                rows = list(unstop_events(html))
-                seen = {event.event_url for event in rows if event}
-                for anchor in BeautifulSoup(html, "html.parser").select('a[href*="/hackathons/"]'):
-                    detail = urljoin(url, anchor["href"]).split("?")[0]
-                    if not re.fullmatch(r"https://unstop.com/hackathons/[a-zA-Z0-9-]+-\d+/?", detail):
-                        continue
-                    if detail in seen or "hyderabad" not in (detail + anchor.get_text()).lower():
-                        continue
-                    seen.add(detail)
-                    try:
-                        rows.extend(unstop_events(fetch(detail)))
-                    except requests.RequestException:
-                        LOG.warning("Unstop detail unavailable: %s", detail)
-                    if len(seen) >= 20:
-                        break
             else:
                 rows = organizer_events(html, key, url)
             for event in rows:

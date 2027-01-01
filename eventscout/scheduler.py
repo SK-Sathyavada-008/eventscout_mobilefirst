@@ -22,13 +22,13 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Optional
 from dotenv import load_dotenv
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
-from apscheduler.triggers.interval import IntervalTrigger
+from eventscout.services.scrape_schedule import run_due
 
 from eventscout.services.email_service import EmailService
 from eventscout.services.scraper_service import ScraperService
@@ -87,20 +87,15 @@ class EventScoutScheduler:
         """Configures schedules and starts the background scheduler."""
         logger.info("Starting EventScout Automation Scheduler...")
 
-        # 1. Scraper Interval
-        if self.scrape_minutes > 0:
-            trigger = IntervalTrigger(minutes=self.scrape_minutes)
-            logger.info("Configured Scraper job: every %d minute(s).", self.scrape_minutes)
-        else:
-            trigger = IntervalTrigger(hours=self.scrape_hours)
-            logger.info("Configured Scraper job: every %d hour(s).", self.scrape_hours)
-
+        # Persist the actual interval in MongoDB, so restarts catch up on missed runs.
+        period = timedelta(minutes=self.scrape_minutes) if self.scrape_minutes > 0 else timedelta(hours=self.scrape_hours)
+        if period <= timedelta():
+            raise ValueError("Scrape interval must be positive")
         self.scheduler.add_job(
-            self.run_scraper_job,
-            trigger=trigger,
-            id="multi_source_scraper_job",
-            name="Dynamic Multi-Source Scraper Job",
-            replace_existing=True,
+            run_due, trigger="interval", minutes=1, args=[self.scraper_service, period],
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=15),
+            id="multi_source_scraper_job", name="Dynamic Multi-Source Scraper Job",
+            max_instances=1, coalesce=True, misfire_grace_time=120, replace_existing=True,
         )
 
         # 2. Daily Digest Cron

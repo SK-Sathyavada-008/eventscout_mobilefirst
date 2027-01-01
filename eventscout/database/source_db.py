@@ -182,7 +182,13 @@ class SourceDatabase:
         """Fetch sources that are enabled and ready for scheduling."""
         col = self.get_collection()
         docs = []
-        for doc in col.find({"status": "ENABLED"}):
+        from eventscout.services.scrape_schedule import BUILTINS
+        # Retry built-in collectors flagged by automatic failure tracking. Explicitly
+        # disabled sources and unreviewed submissions remain excluded.
+        for doc in col.find({"$or": [
+            {"status": "ENABLED"},
+            {"status": "NEEDS_REDISCOVERY", "enabled": True, "name": {"$in": sorted(BUILTINS)}},
+        ]}):
             doc["_id"] = str(doc["_id"])
             doc["id"] = str(doc["_id"])
             docs.append(doc)

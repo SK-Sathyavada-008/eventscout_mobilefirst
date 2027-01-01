@@ -35,7 +35,7 @@ export function submissionPeriod(event: Event, compact = false) {
 
 export function calendarDates(event: Event) {
   if (!event.end_date) return null;
-  const localDay = event.city === "Hyderabad" && event.date_time.includes("T00:00:00") &&
+  const localDay = (event.city === "Hyderabad" || event.source === "unstop") && event.date_time.includes("T00:00:00") &&
     event.end_date.includes("T23:59:59");
   if (event.source !== "dev.events" && !localDay) return null;
   const format = new Intl.DateTimeFormat("en-US", {

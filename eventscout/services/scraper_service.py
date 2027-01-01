@@ -14,6 +14,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from eventscout.services.scrape_schedule import BUILTINS
 from eventscout.collectors.factory import get_collector_for_source
 from eventscout.database.mongodb import EventDatabase
 from eventscout.database.source_db import SourceDatabase
@@ -51,7 +52,7 @@ class ScraperService:
         self.tech_filter = TechnicalEventFilter()
 
 
-    def run_pipeline(self, max_pages: int = 4) -> Dict[str, Any]:
+    def run_pipeline(self, max_pages: int = 4, *, progress=None, notify=True) -> Dict[str, Any]:
         """
         Executes the dynamic scraping pipeline:
         1. Find all sources where status = ENABLED
@@ -84,6 +85,11 @@ class ScraperService:
 
         import time
 
+        reports = []
+        # Fetch structured providers before the slower browser collectors.
+        if progress:
+            enabled_sources.sort(key=lambda s: (s.get("name", "").lower() != "unstop",
+                                                s.get("name", "").lower() not in {*SOURCES, *PAGES, "devpost"}))
         deduplicator = EventDeduplicator()
         # Scrape each enabled source with strict failure isolation
         for source in enabled_sources:
@@ -91,6 +97,11 @@ class ScraperService:
             source_name = source.get("name", "Unknown Source")
             strategy = source.get("collection_strategy") or source.get("strategy", "PLAYWRIGHT")
 
+            report = {"source": source_name if source_name in BUILTINS else "Other",
+                      "status": "running", "found": 0, "inserted": 0, "updated": 0}
+            reports.append(report)
+            if progress:
+                progress(reports)
             start_t = time.time()
             structured_logger.log_event(
                 event_tag="SCRAPE_STARTED",
@@ -149,6 +160,8 @@ class ScraperService:
                             events_inserted=inserted,
                         )
 
+                report.update(status="ok" if tech_events else "empty", found=len(tech_events),
+                              inserted=inserted, updated=updated, parsed=len(normalized))
                 # 6. Record source health on success
                 duration = time.time() - start_t
                 self.source_db.update_source_health(
@@ -168,6 +181,10 @@ class ScraperService:
                 logger.info("[SOURCE] %s → %d events → success (%.2fs)", source_name, len(tech_events), duration)
 
             except Exception as source_err:
+                report.update(status="failed", error=type(source_err).__name__)
+                http_status = getattr(getattr(source_err, "response", None), "status_code", None)
+                if http_status:
+                    report["http_status"] = http_status
                 # Failure Isolation: Log error and update health, DO NOT break scheduler loop
                 duration = time.time() - start_t
                 logger.error("[SOURCE] %s ❌ error: %s", source_name, source_err, exc_info=True)
@@ -185,10 +202,15 @@ class ScraperService:
                     errors=str(source_err)
                 )
 
+            report["finished"] = datetime.now(timezone.utc).isoformat()
+            report["seconds"] = round(time.time() - start_t, 1)
+            if progress:
+                progress(reports)
+
         # Dispatch notifications & once-a-day instant email alerts for newly discovered events
         notifs_dispatched = 0
         emails_dispatched = 0
-        if all_new_events:
+        if all_new_events and notify:
             logger.info("Found %d newly discovered events across all sources. Dispatching notifications...", len(all_new_events))
             try:
                 notifs_dispatched = self.notification_service.dispatch_new_event_notifications(all_new_events)
@@ -203,6 +225,7 @@ class ScraperService:
             logger.info("No newly discovered events in this cycle. Skipping notification dispatch.")
 
         summary = {
+            "sources": reports,
             "total_active_events": total_active_events_count,
             "new_inserted": total_new_count,
             "existing_updated": total_updated_count,

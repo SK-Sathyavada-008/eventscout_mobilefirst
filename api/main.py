@@ -40,8 +40,8 @@ async def lifespan(app: FastAPI):
     try:
         from eventscout.scheduler import EventScoutScheduler
         scheduler = EventScoutScheduler()
-        scheduler.start(blocking=False)
-        logger.info("Background EventScoutScheduler started with API lifespan.")
+        app.state.scraper = scheduler
+
     except Exception as e:
         logger.warning("Could not auto-start EventScoutScheduler: %s", e)
 
@@ -120,6 +120,11 @@ async def lifespan(app: FastAPI):
         except Exception:
             logger.exception("Calendar installation failed")
 
+    if scheduler:
+        try:
+            scheduler.start(blocking=False)
+        except Exception:
+            logger.exception("Scheduler startup failed")
     yield
 
     if scheduler:
@@ -163,6 +168,14 @@ app.include_router(users_router.router)
 app.include_router(saved_events_router.router)
 app.include_router(notifications_router.router)
 app.include_router(sources_router.router)
+
+
+@app.get("/health/scrapers")
+def scraper_status():
+    from eventscout.services.scrape_schedule import status as schedule_status
+    scheduler = getattr(app.state, "scraper", None)
+    return {"running": bool(scheduler and scheduler.scheduler.running),
+            **schedule_status(get_event_db())}
 
 
 @app.get("/health", summary="Health Check")
