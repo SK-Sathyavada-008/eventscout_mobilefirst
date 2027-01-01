@@ -52,7 +52,7 @@ class ScraperService:
         self.tech_filter = TechnicalEventFilter()
 
 
-    def run_pipeline(self, max_pages: int = 4, *, progress=None, notify=True) -> Dict[str, Any]:
+    def run_pipeline(self, max_pages: int = 4, *, progress=None, notify=True, resume=()) -> Dict[str, Any]:
         """
         Executes the dynamic scraping pipeline:
         1. Find all sources where status = ENABLED
@@ -85,7 +85,10 @@ class ScraperService:
 
         import time
 
-        reports = []
+        reports = list(resume)
+        done = {r["source"] for r in reports if r["source"] in BUILTINS}
+        total_new_count = sum(r["inserted"] for r in reports)
+        total_updated_count = sum(r["updated"] for r in reports)
         # Fetch structured providers before the slower browser collectors.
         if progress:
             enabled_sources.sort(key=lambda s: (s.get("name", "").lower() != "unstop",
@@ -95,10 +98,13 @@ class ScraperService:
         for source in enabled_sources:
             source_id = source.get("id") or source.get("_id")
             source_name = source.get("name", "Unknown Source")
+            if source_name in done:
+                continue
             strategy = source.get("collection_strategy") or source.get("strategy", "PLAYWRIGHT")
 
             report = {"source": source_name if source_name in BUILTINS else "Other",
                       "status": "running", "found": 0, "inserted": 0, "updated": 0}
+            report["bounded"] = strategy.lower() == "playwright" and source_name.lower() not in {*SOURCES, *PAGES, "devpost", "devfolio"}
             reports.append(report)
             if progress:
                 progress(reports)
@@ -112,7 +118,10 @@ class ScraperService:
 
             try:
                 provider = source_name.strip().lower()
-                if provider in SOURCES:
+                if provider == "devfolio":
+                    from eventscout.collectors.devfolio import collect_devfolio
+                    normalized = collect_devfolio()
+                elif provider in SOURCES:
                     normalized = collect_local(provider)
                 elif provider in PAGES:
                     normalized = collect_calendar(provider)
@@ -121,8 +130,15 @@ class ScraperService:
                         from eventscout.collectors.devpost import collect_devpost
                         raw_items = collect_devpost(max_pages)
                     else:
-                        collector = get_collector_for_source(source)
-                        raw_items = collector.collect(max_pages=max_pages)
+                        if progress and provider == "t-hub":
+                            from eventscout.collectors.html_collector import HtmlCollector
+                            raw_items = HtmlCollector(source).collect(max_pages=max_pages)
+                        elif progress and strategy.lower() == "playwright":
+                            from eventscout.collectors.browser_job import bounded_collect
+                            raw_items = bounded_collect(source, max_pages)
+                        else:
+                            collector = get_collector_for_source(source)
+                            raw_items = collector.collect(max_pages=max_pages)
                     normalized = self.normalizer.normalize_batch(raw_items, source)
 
                 # 4. Filter expired, duplicates, and non-technical
@@ -133,7 +149,7 @@ class ScraperService:
                     if deduplicator.is_duplicate(ev):
                         continue
                     is_tech, matched_cats = self.tech_filter.classify(ev.title, ev.description or "", ev.organizer or source_name)
-                    if is_tech or provider in PAGES or provider in SOURCES:
+                    if is_tech or provider in PAGES or provider in SOURCES or provider in ("devfolio", "devpost"):
                         ev.is_technical = True
                         if matched_cats and not ev.categories:
                             ev.categories = matched_cats
@@ -142,6 +158,8 @@ class ScraperService:
                 # 5. Upsert to MongoDB
                 inserted = 0
                 updated = 0
+                if progress:
+                    progress(reports)
                 if tech_events:
                     metrics = self.event_db.upsert_events(tech_events)
                     inserted = metrics.get("new_inserted", 0)

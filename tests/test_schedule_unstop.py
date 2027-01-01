@@ -36,3 +36,16 @@ def test_due_run_claimed_once_and_persisted():
     assert final["completed"]["inserted"] == 2
     assert final["due"] - final["completed"]["started"] == timedelta(hours=6)
     assert "lease_until" in str(col.find_one_and_update.call_args.args[0])
+
+
+def test_resume_skips_completed_providers_and_moves_past_interrupted_browser():
+    service = MagicMock()
+    col = service.event_db.get_collection.return_value.database.__getitem__.return_value
+    first = {"source": "Unstop", "status": "ok", "inserted": 2, "updated": 1}
+    hung = {"source": "MLH", "status": "running", "bounded": True, "inserted": 0, "updated": 0}
+    col.find_one_and_update.return_value = {"owner": "new", "sources": [first, hung]}
+    service.run_pipeline.return_value = {"dynamic_sources_executed": 3, "sources": [],
+                                         "new_inserted": 2, "existing_updated": 1}
+    run_due(service, timedelta(hours=6))
+    resume = service.run_pipeline.call_args.kwargs["resume"]
+    assert resume[0] == first and resume[1]["error"] == "Interrupted"

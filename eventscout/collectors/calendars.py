@@ -176,6 +176,7 @@ def collect_calendar(source, fetch=None):
     events = {}
     now = datetime.now(timezone.utc)
     loaded = 0
+    last_error = None
     for key, url in PAGES[source].items():
         try:
             if fetch:
@@ -189,10 +190,11 @@ def collect_calendar(source, fetch=None):
             for event in rows:
                 if (event.end_date or event.date_time) > now:
                     events.setdefault(event.event_url, event)
-        except (requests.RequestException, ValueError, KeyError, StopIteration):
+        except (requests.RequestException, ValueError, KeyError, StopIteration) as exc:
+            last_error = exc
             LOG.exception("Could not read %s", url)
-    if not loaded:
-        raise RuntimeError(f"No reachable pages for {source}")
+    if not loaded and last_error:
+        raise last_error
     if source == "meetup" and not fetch:
         for url, event in list(events.items()):
             if event.city not in ("Hyderabad", "Secunderabad") or urlparse(url).hostname != "www.meetup.com":

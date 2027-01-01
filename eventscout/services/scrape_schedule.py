@@ -12,11 +12,16 @@ BUILTINS = {source["name"] for source in PREDEFINED_SOURCES}
 
 def claim(collection, now):
     collection.update_one(KEY, {"$setOnInsert": {"due": now}}, upsert=True)
+    # Recover interrupted jobs, including leases created before per-source timeouts.
+    stale = now - timedelta(minutes=4)
     return collection.find_one_and_update(
         {**KEY, "due": {"$lte": now}, "$or": [{"lease_until": {"$exists": False}},
-                                               {"lease_until": {"$lte": now}}]},
-        {"$set": {"lease_until": now + timedelta(minutes=30), "owner": uuid4().hex,
-                  "started": now, "status": "running", "sources": []}},
+                                               {"lease_until": {"$lte": now}},
+                                               {"status": "running", "heartbeat": {"$lt": stale}},
+                                               {"status": "running", "heartbeat": {"$exists": False},
+                                                "started": {"$lt": stale}}]},
+        {"$set": {"lease_until": now + timedelta(minutes=4), "owner": uuid4().hex,
+                  "started": now, "status": "running", "heartbeat": now}},
         return_document=ReturnDocument.AFTER,
     )
 
@@ -29,18 +34,29 @@ def run_due(service, period):
         return
     ticket = {**KEY, "owner": state["owner"]}
 
+    previous_run = state.get("completed")
+    prior = state.get("sources", [])
+    if previous_run and previous_run["sources"] == prior:
+        prior = []
+    resume = [r for r in prior if r["status"] in ("ok", "empty") or r.get("error") == "Interrupted"]
+    for row in prior:
+        if row["status"] == "running" and row.get("bounded"):
+            resume.append({**row, "status": "failed", "error": "Interrupted", "finished": now.isoformat()})
+
+    started = state.get("cycle_start", now) if prior else now
+
     def progress(rows):
         if not collection.update_one(ticket, {"$set": {
-            "sources": rows, "lease_until": datetime.now(timezone.utc) + timedelta(minutes=30)
+            "sources": rows, "cycle_start": started, "heartbeat": datetime.now(timezone.utc), "lease_until": datetime.now(timezone.utc) + timedelta(minutes=4)
         }}).matched_count:
             raise RuntimeError("Scrape lease lost")
 
     try:
-        result = service.run_pipeline(progress=progress, notify=bool(state.get("completed")))
+        result = service.run_pipeline(progress=progress, notify=bool(previous_run), resume=resume)
         if not result["dynamic_sources_executed"]:
             raise RuntimeError("No scheduled providers available")
         finish = datetime.now(timezone.utc)
-        completed = {"started": now, "finished": finish, "sources": result["sources"],
+        completed = {"started": started, "finished": finish, "sources": result["sources"],
                      "inserted": result["new_inserted"], "updated": result["existing_updated"]}
         updates = {"completed": completed, "status": "completed", "due": max(now + period, finish)}
         if state.get("completed"):
