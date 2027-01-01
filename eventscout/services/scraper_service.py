@@ -89,10 +89,15 @@ class ScraperService:
         done = {r["source"] for r in reports if r["source"] in BUILTINS}
         total_new_count = sum(r["inserted"] for r in reports)
         total_updated_count = sum(r["updated"] for r in reports)
+        direct = {*SOURCES, *PAGES, "devpost", "devfolio", "foss united", "mlh"}
         # Fetch structured providers before the slower browser collectors.
         if progress:
-            enabled_sources.sort(key=lambda s: (s.get("name", "").lower() != "unstop",
-                                                s.get("name", "").lower() not in {*SOURCES, *PAGES, "devpost"}))
+            def priority(source):
+                name = source.get("name", "").lower()
+                if name in ("unstop", "devfolio"):
+                    return 0
+                return 1 if name in direct else 2
+            enabled_sources.sort(key=priority)
         deduplicator = EventDeduplicator()
         # Scrape each enabled source with strict failure isolation
         for source in enabled_sources:
@@ -104,7 +109,7 @@ class ScraperService:
 
             report = {"source": source_name if source_name in BUILTINS else "Other",
                       "status": "running", "found": 0, "inserted": 0, "updated": 0}
-            report["bounded"] = strategy.lower() == "playwright" and source_name.lower() not in {*SOURCES, *PAGES, "devpost", "devfolio"}
+            report["bounded"] = strategy.lower() == "playwright" and source_name.lower() not in direct
             reports.append(report)
             if progress:
                 progress(reports)
@@ -118,7 +123,18 @@ class ScraperService:
 
             try:
                 provider = source_name.strip().lower()
-                if provider == "devfolio":
+                if provider in ("mlh", "foss united"):
+                    from eventscout.collectors.season_events import collect_foss, collect_mlh
+                    normalized = collect_mlh() if provider == "mlh" else collect_foss()
+                    # Devfolio and MLH often publish the same hackathon under different URLs.
+                    if provider == "mlh":
+                        existing = self.event_db.get_collection().find(
+                            {"source": "devfolio"}, {"title": 1, "event_url": 1, "date_time": 1})
+                        known = {(doc.get("title", "").casefold().strip(), str(doc.get("date_time", ""))[:10])
+                                 for doc in existing}
+                        normalized = [e for e in normalized if
+                                      (e.title.casefold().strip(), e.date_time.date().isoformat()) not in known]
+                elif provider == "devfolio":
                     from eventscout.collectors.devfolio import collect_devfolio
                     normalized = collect_devfolio()
                 elif provider in SOURCES:
@@ -149,7 +165,7 @@ class ScraperService:
                     if deduplicator.is_duplicate(ev):
                         continue
                     is_tech, matched_cats = self.tech_filter.classify(ev.title, ev.description or "", ev.organizer or source_name)
-                    if is_tech or provider in PAGES or provider in SOURCES or provider in ("devfolio", "devpost"):
+                    if is_tech or provider in direct:
                         ev.is_technical = True
                         if matched_cats and not ev.categories:
                             ev.categories = matched_cats

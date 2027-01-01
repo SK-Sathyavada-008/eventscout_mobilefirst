@@ -32,7 +32,8 @@ def test_due_run_claimed_once_and_persisted():
         run_due(service, timedelta(hours=6))
     assert service.run_pipeline.call_count == 1
     assert service.run_pipeline.call_args.kwargs["notify"] is False
-    final = col.update_one.call_args_list[1].args[1]["$set"]
+    final, = [call.args[1]["$set"] for call in col.update_one.call_args_list
+              if "completed" in call.args[1].get("$set", {})]
     assert final["completed"]["inserted"] == 2
     assert final["due"] - final["completed"]["started"] == timedelta(hours=6)
     assert "lease_until" in str(col.find_one_and_update.call_args.args[0])
@@ -49,3 +50,29 @@ def test_resume_skips_completed_providers_and_moves_past_interrupted_browser():
     run_due(service, timedelta(hours=6))
     resume = service.run_pipeline.call_args.kwargs["resume"]
     assert resume[0] == first and resume[1]["error"] == "Interrupted"
+
+def test_season_collectors_use_event_dates():
+    from eventscout.collectors.season_events import collect_mlh, foss_dates
+    import json
+    event = {"name": "New Jam", "startsAt": "2099-02-03T11:30:00Z", "endsAt": "2099-02-04T14:00:00Z",
+             "formatType": "virtual", "url": "/events/new-jam"}
+    props = {"upcomingEvents": [event], "pastEvents": [event]}
+    html = "<script>" + json.dumps({"props": props}) + "</script>"
+    item, = collect_mlh(lambda _: html)
+    assert item.mode == "online" and item.end_date.day == 4
+    assert foss_dates("16 – 17 Jan 2027")[0].day == 16
+    assert foss_dates("24 Dec 2026 – 2 Jan 2027")[0].year == 2026
+
+def test_calendar_upgrade_preserves_schedule():
+    service = MagicMock()
+    col = service.event_db.get_collection.return_value.database.__getitem__.return_value
+    due = datetime.now(timezone.utc) + timedelta(hours=3)
+    sources = [{"source": name, "status": "empty", "inserted": 0, "updated": 0}
+               for name in ("MLH", "Unstop", "FOSS United")]
+    col.find_one_and_update.return_value = {"owner": "worker", "due": due, "sources": sources,
+                                             "completed": {"sources": sources}}
+    service.run_pipeline.return_value = {"dynamic_sources_executed": 3, "sources": [],
+                                         "new_inserted": 0, "existing_updated": 0}
+    run_due(service, timedelta(hours=6))
+    assert service.run_pipeline.call_args.kwargs["resume"] == [sources[1]]
+    assert col.update_one.call_args.args[1]["$set"]["due"] == due

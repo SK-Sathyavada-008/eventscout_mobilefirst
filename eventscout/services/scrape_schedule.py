@@ -15,11 +15,14 @@ def claim(collection, now):
     # Recover interrupted jobs, including leases created before per-source timeouts.
     stale = now - timedelta(minutes=4)
     return collection.find_one_and_update(
-        {**KEY, "due": {"$lte": now}, "$or": [{"lease_until": {"$exists": False}},
+        {**KEY, "$and": [
+            {"$or": [{"due": {"$lte": now}}, {"completed": {"$exists": True}, "calendar_revision": {"$ne": 1}}]},
+            {"$or": [{"lease_until": {"$exists": False}},
                                                {"lease_until": {"$lte": now}},
                                                {"status": "running", "heartbeat": {"$lt": stale}},
                                                {"status": "running", "heartbeat": {"$exists": False},
                                                 "started": {"$lt": stale}}]},
+        ]},
         {"$set": {"lease_until": now + timedelta(minutes=4), "owner": uuid4().hex,
                   "started": now, "status": "running", "heartbeat": now}},
         return_document=ReturnDocument.AFTER,
@@ -34,11 +37,19 @@ def run_due(service, period):
         return
     ticket = {**KEY, "owner": state["owner"]}
 
+    # A new parser revision can run ahead of its regular due time, without
+    # restarting the six-hour clock or repeating unrelated providers.
+    due = state.get("due", now).replace(tzinfo=timezone.utc)
+    retry = due > now and state.get("calendar_revision") != 1
     previous_run = state.get("completed")
     prior = state.get("sources", [])
-    if previous_run and previous_run["sources"] == prior:
+    if retry:
+        prior = [r for r in prior if r["source"] not in ("MLH", "FOSS United")]
+    elif previous_run and previous_run["sources"] == prior:
         prior = []
     resume = [r for r in prior if r["status"] in ("ok", "empty") or r.get("error") == "Interrupted"]
+    if retry:
+        resume = list(prior)
     for row in prior:
         if row["status"] == "running" and row.get("bounded"):
             resume.append({**row, "status": "failed", "error": "Interrupted", "finished": now.isoformat()})
@@ -52,13 +63,15 @@ def run_due(service, period):
             raise RuntimeError("Scrape lease lost")
 
     try:
-        result = service.run_pipeline(progress=progress, notify=bool(previous_run), resume=resume)
+        result = service.run_pipeline(progress=progress, notify=bool(previous_run) and not retry, resume=resume)
         if not result["dynamic_sources_executed"]:
             raise RuntimeError("No scheduled providers available")
         finish = datetime.now(timezone.utc)
         completed = {"started": started, "finished": finish, "sources": result["sources"],
                      "inserted": result["new_inserted"], "updated": result["existing_updated"]}
-        updates = {"completed": completed, "status": "completed", "due": max(now + period, finish)}
+        updates = {"calendar_revision": 1, "completed": completed, "status": "completed", "due": max(now + period, finish)}
+        if retry:
+            updates["due"] = due
         if state.get("completed"):
             updates["previous"] = state["completed"]
         if result["new_inserted"]:
