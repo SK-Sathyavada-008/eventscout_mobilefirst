@@ -37,7 +37,7 @@ PREDEFINED_SOURCES: List[Dict[str, Any]] = [
         "base_url": "https://unstop.com/",
         "event_list_url": "https://unstop.com/hackathons",
         "source_type": "hackathon_platform",
-        "status": "READY_FOR_REVIEW",
+        "status": "ENABLED",
         "collection_strategy": "PLAYWRIGHT",
         "configuration": {
             "target_url": "https://unstop.com/hackathons",
@@ -288,6 +288,14 @@ PREDEFINED_SOURCES: List[Dict[str, Any]] = [
                 "date_time": {"selector": "[class*='date']", "type": "text"},
             },
         },
+    },
+    {
+        "name": "Hyderabad Communities",
+        "base_url": "https://hyseaevents.zohobackstage.in/HASA2027",
+        "event_list_url": "https://hyseaevents.zohobackstage.in/HASA2027",
+        "source_type": "event_platform",
+        "status": "ENABLED",
+        "collection_strategy": "HTML",
     },
     {
         "name": "dev.events",

@@ -170,7 +170,7 @@ async def health_check():
     """
     Returns a simple health check response to verify the API is running.
     """
-    return {"status": "ok", "message": "EventScout API is running", "feed_version": 3}
+    return {"status": "ok", "message": "EventScout API is running", "feed_version": 4}
 
 
 class ExtensionSaveRequest(BaseModel):

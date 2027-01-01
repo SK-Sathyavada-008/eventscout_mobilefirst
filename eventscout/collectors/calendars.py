@@ -15,6 +15,13 @@ from eventscout.processors.normalizer import select_poster
 LOG = logging.getLogger(__name__)
 PAGES = {
     "meetup": {
+        "hyddev": "https://www.meetup.com/devday_hyderabad/",
+        "hydml": "https://www.meetup.com/hyderabad-python-meetup-group/",
+        "hydaws2": "https://www.meetup.com/aws-user-group-hyderabad/",
+        "hydreact": "https://www.meetup.com/reactjs-hyderabad/",
+        "awsvjit": "https://www.meetup.com/aws-sbg-at-vidya-jyothi-institute-of-technology/",
+        "aigroup": "https://www.meetup.com/idoneseo/",
+        "hydcamp": "https://www.meetup.com/aws-sbg-at-sreenidhi-institute-of-science-and-technology/",
         "meet": "https://www.meetup.com/find/?location=in--hyderabad&categoryId=546&source=EVENTS",
         "mtech": "https://www.meetup.com/find/?keywords=tech&location=in--hyderabad&eventType=inPerson",
         "mweb": "https://www.meetup.com/find/?location=in--hyderabad&categoryId=546&eventType=online",
@@ -54,19 +61,22 @@ def meetup(e, cache):
     url = e["url"]
     node = cache.get("Event:" + url.rstrip("/").split("/")[-1], {})
     title = e["name"]
-    if not TECH.search(title) or re.search(r"team only|core team|induction|networking|founder night|ad spend", title, re.I):
+    if not TECH.search(title) or re.search(r"team only|core team|networking|founder night|ad spend", title, re.I):
         return None
     loc = e.get("location") or {}
     online = loc.get("@type") == "VirtualLocation"
     address = loc.get("address") or {}
     city = address.get("addressLocality")
+    if city == "Aziznagar" and "hyderabad" in address.get("streetAddress", "").lower():
+        city = "Hyderabad"
     if not online and city not in ("Hyderabad", "Secunderabad"):
         return None
     place = None if online else ", ".join(filter(None, [loc.get("name"), city]))
     photo = cache.get((node.get("featuredEventPhoto") or {}).get("__ref"), {})
     start = datetime.fromisoformat(e["startDate"])
     end = datetime.fromisoformat(e["endDate"]) if e.get("endDate") else None
-    return listing("meetup", title, url, start, end, "Workshop" if WORKSHOP.search(title) else "Meetup",
+    category = "Workshop" if WORKSHOP.search(title) or "Getting Started with AWS Amplify" in title else "Meetup"
+    return listing("meetup", title, url, start, end, category,
                    e.get("description"), photo.get("highResUrl"), host=(e.get("organizer") or {}).get("name"),
                    city=None if online else city, venue=place, mode="online" if online else "offline")
 
@@ -140,6 +150,28 @@ def parse_page(source, html):
             LOG.warning("Invalid %s listing skipped", source)
 
 
+def meetup_detail(event, html):
+    """Only accept metadata from the exact matching event, never a related group card."""
+    from eventscout.collectors.hyderabad import structured
+    for row in structured(html):
+        if row.get("url", "").rstrip("/") != event.event_url.rstrip("/"):
+            continue
+        if not str(row.get("eventStatus")).endswith("EventScheduled"):
+            return None
+        if datetime.fromisoformat(row["startDate"]) != event.date_time:
+            return None
+        if row.get("endDate"):
+            end = datetime.fromisoformat(row["endDate"])
+            if end > event.date_time:
+                event.end_date = end
+        meta = BeautifulSoup(html, "html.parser").select_one('meta[property="og:image"]')
+        image = meta.get("content", "") if meta else ""
+        if not event.poster_image_url and image.startswith("https://secure.meetupstatic.com/photos/event/"):
+            event.poster_image_url = image
+        return event
+    return event
+
+
 def collect_calendar(source, fetch=None):
     events = {}
     now = datetime.now(timezone.utc)
@@ -156,4 +188,15 @@ def collect_calendar(source, fetch=None):
                     events.setdefault(event.event_url, event)
         except (requests.RequestException, ValueError, KeyError, StopIteration):
             LOG.exception("Could not read %s", url)
+    if source == "meetup" and not fetch:
+        for url, event in list(events.items()):
+            if event.city not in ("Hyderabad", "Secunderabad") or urlparse(url).hostname != "www.meetup.com":
+                continue
+            try:
+                response = requests.get(url, timeout=12)
+                response.raise_for_status()
+                if not meetup_detail(event, response.content):
+                    events.pop(url)
+            except (requests.RequestException, ValueError, TypeError, KeyError):
+                LOG.warning("Meetup detail unavailable for %s", url)
     return list(events.values())

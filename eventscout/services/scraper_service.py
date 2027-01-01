@@ -19,6 +19,7 @@ from eventscout.database.mongodb import EventDatabase
 from eventscout.database.source_db import SourceDatabase
 from eventscout.filters.technical_filter import TechnicalEventFilter
 from eventscout.models.event import Event
+from eventscout.collectors.hyderabad import SOURCES, collect_local
 from eventscout.collectors.calendars import PAGES, collect_calendar
 from eventscout.processors.deduplicator import EventDeduplicator
 from eventscout.processors.normalizer import EventNormalizer
@@ -100,7 +101,9 @@ class ScraperService:
 
             try:
                 provider = source_name.strip().lower()
-                if provider in PAGES:
+                if provider in SOURCES:
+                    normalized = collect_local(provider)
+                elif provider in PAGES:
                     normalized = collect_calendar(provider)
                 else:
                     if provider == "devpost":
@@ -119,7 +122,7 @@ class ScraperService:
                     if deduplicator.is_duplicate(ev):
                         continue
                     is_tech, matched_cats = self.tech_filter.classify(ev.title, ev.description or "", ev.organizer or source_name)
-                    if is_tech or provider in PAGES:
+                    if is_tech or provider in PAGES or provider in SOURCES:
                         ev.is_technical = True
                         if matched_cats and not ev.categories:
                             ev.categories = matched_cats

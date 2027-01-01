@@ -5,7 +5,7 @@ export type EventSectionType = "all" | "meetups" | "hackathons" | "workshops" | 
 export type EventClassification = "hackathon" | "workshop" | "conference" | "meetup";
 
 function calendarType(event: Event) {
-  if (!["meetup", "eventbrite", "dev.events"].includes(event.source?.toLowerCase())) return;
+  if (!["meetup", "eventbrite", "dev.events", "gdg", "iit_hyderabad", "hyderabad_communities", "confq", "bits_hyderabad"].includes(event.source?.toLowerCase())) return;
   return event.categories?.find(c => ["Workshop", "Meetup", "Conference"].includes(c));
 }
 

@@ -92,6 +92,7 @@ export default function EventCard({
   const deadlineLabel = useMemo(() => {
     if (event.registration_deadline) {
       const d = new Date(event.registration_deadline);
+      if (d.getTime() <= Date.now()) return "Registration closed";
       if (!isNaN(d.getTime())) {
         return `Closes ${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
       }
@@ -476,7 +477,7 @@ export default function EventCard({
             rel="noopener noreferrer"
             className="py-2 px-3 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl transition-colors active-press flex items-center gap-1"
           >
-            <span>Apply</span>
+            <span>{deadlineLabel === "Registration closed" ? "Official page" : "Apply"}</span>
             <span>↗</span>
           </a>
         </div>
