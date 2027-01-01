@@ -46,7 +46,9 @@ def listing(source, title, url, start, end, category, description, image, *,
     if not title.strip() or start.tzinfo is None or (end and (end.tzinfo is None or end < start)):
         return None
     host_name = urlparse(url).hostname or ""
-    domain = {"meetup": "meetup.com", "eventbrite": "eventbrite.com", "dev.events": "dev.events"}[source]
+    domain = {"meetup": "meetup.com", "eventbrite": "eventbrite.com", "dev.events": "dev.events",
+              "aws_community": "builder.aws.com", "hackerearth": "hackerearth.com",
+              "hack2skill": "hack2skill.com", "microsoft_reactor": "developer.microsoft.com"}[source]
     if not url.startswith("https://") or not (host_name == domain or host_name.endswith("." + domain)):
         return None
     place = venue or "Online"

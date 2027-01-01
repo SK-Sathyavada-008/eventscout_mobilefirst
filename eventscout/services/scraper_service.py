@@ -20,6 +20,7 @@ from eventscout.database.mongodb import EventDatabase
 from eventscout.database.source_db import SourceDatabase
 from eventscout.filters.technical_filter import TechnicalEventFilter
 from eventscout.models.event import Event
+from eventscout.collectors.public_feeds import FEEDS, collect_feed
 from eventscout.collectors.hyderabad import SOURCES, collect_local
 from eventscout.collectors.calendars import PAGES, collect_calendar
 from eventscout.processors.deduplicator import EventDeduplicator
@@ -89,7 +90,7 @@ class ScraperService:
         done = {r["source"] for r in reports if r["source"] in BUILTINS}
         total_new_count = sum(r["inserted"] for r in reports)
         total_updated_count = sum(r["updated"] for r in reports)
-        direct = {*SOURCES, *PAGES, "devpost", "devfolio", "foss united", "mlh"}
+        direct = {*FEEDS, *SOURCES, *PAGES, "devpost", "devfolio", "foss united", "mlh"}
         # Fetch structured providers before the slower browser collectors.
         if progress:
             def priority(source):
@@ -137,6 +138,8 @@ class ScraperService:
                 elif provider == "devfolio":
                     from eventscout.collectors.devfolio import collect_devfolio
                     normalized = collect_devfolio()
+                elif provider in FEEDS:
+                    normalized = collect_feed(provider)
                 elif provider in SOURCES:
                     normalized = collect_local(provider)
                 elif provider in PAGES:

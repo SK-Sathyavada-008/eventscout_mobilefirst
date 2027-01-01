@@ -10,13 +10,17 @@ KEY = {"_id": "scheduled_scrape"}
 BUILTINS = {source["name"] for source in PREDEFINED_SOURCES}
 
 
+REVISION = 2
+REFRESH = {"AWS Community", "Hack2Skill", "Microsoft Reactor", "HackerEarth", "dev.events", "IIIT Hyderabad", "T-Hub"}
+
+
 def claim(collection, now):
     collection.update_one(KEY, {"$setOnInsert": {"due": now}}, upsert=True)
     # Recover interrupted jobs, including leases created before per-source timeouts.
     stale = now - timedelta(minutes=4)
     return collection.find_one_and_update(
         {**KEY, "$and": [
-            {"$or": [{"due": {"$lte": now}}, {"completed": {"$exists": True}, "calendar_revision": {"$ne": 1}}]},
+            {"$or": [{"due": {"$lte": now}}, {"completed": {"$exists": True}, "calendar_revision": {"$ne": REVISION}}]},
             {"$or": [{"lease_until": {"$exists": False}},
                                                {"lease_until": {"$lte": now}},
                                                {"status": "running", "heartbeat": {"$lt": stale}},
@@ -40,11 +44,12 @@ def run_due(service, period):
     # A new parser revision can run ahead of its regular due time, without
     # restarting the six-hour clock or repeating unrelated providers.
     due = state.get("due", now).replace(tzinfo=timezone.utc)
-    retry = due > now and state.get("calendar_revision") != 1
+    retry = due > now and state.get("calendar_revision") != REVISION
     previous_run = state.get("completed")
     prior = state.get("sources", [])
     if retry:
-        prior = [r for r in prior if r["source"] not in ("MLH", "FOSS United")]
+        refresh = REFRESH if state.get("calendar_revision") else REFRESH | {"MLH", "FOSS United"}
+        prior = [r for r in prior if r["source"] not in refresh]
     elif previous_run and previous_run["sources"] == prior:
         prior = []
     resume = [r for r in prior if r["status"] in ("ok", "empty") or r.get("error") == "Interrupted"]
@@ -69,7 +74,12 @@ def run_due(service, period):
         finish = datetime.now(timezone.utc)
         completed = {"started": started, "finished": finish, "sources": result["sources"],
                      "inserted": result["new_inserted"], "updated": result["existing_updated"]}
-        updates = {"calendar_revision": 1, "completed": completed, "status": "completed", "due": max(now + period, finish)}
+        updates = {"calendar_revision": REVISION, "completed": completed, "status": "completed", "due": max(now + period, finish)}
+        # Anchor regular runs to the original slot even after a delayed cold start.
+        if not retry and "due" in state:
+            while due <= finish:
+                due += period
+            updates["due"] = due
         if retry:
             updates["due"] = due
         if state.get("completed"):
