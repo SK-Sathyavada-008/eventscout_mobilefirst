@@ -1,5 +1,7 @@
 "use client";
 
+import { submissionPeriod } from "@/utils/activeEvents";
+
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -97,7 +99,7 @@ export default function EventCard({
     if (event.submission_deadline) {
       const d = new Date(event.submission_deadline);
       if (!isNaN(d.getTime())) {
-        return `Due ${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+        return `Due ${d.toLocaleDateString("en-US", { timeZone: event.source === "devpost" ? "UTC" : undefined, month: "short", day: "numeric" })}`;
       }
     }
     return null;
@@ -222,7 +224,7 @@ export default function EventCard({
           {/* Date & Time */}
           <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-0.5 truncate">
             <span>📅</span>
-            <span className="truncate">{shortDate}</span>
+            <span className="truncate">{submissionPeriod(event, true) || shortDate}</span>
           </div>
 
           {/* Location & Host */}
@@ -332,7 +334,7 @@ export default function EventCard({
           <div className="text-xs text-slate-400 space-y-1 mb-3">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span>📅</span>
-              <span className="font-medium text-slate-300">{formattedDate}</span>
+              <span className="font-medium text-slate-300">{submissionPeriod(event) || formattedDate}</span>
               {deadlineLabel && (
                 <span className="bg-amber-500/20 text-amber-300 text-[10px] font-bold px-1.5 py-0.5 rounded-md border border-amber-500/30">
                   ⏳ {deadlineLabel}
@@ -428,7 +430,7 @@ export default function EventCard({
       <div className="p-4 sm:p-5 flex flex-col flex-grow">
         <div className="flex items-center gap-2 mb-1.5 flex-wrap">
           <span className="text-xs font-semibold text-indigo-400 uppercase tracking-wide">
-            {formattedDate}
+            {submissionPeriod(event) || formattedDate}
           </span>
           {deadlineLabel && (
             <span className="bg-amber-500/20 text-amber-300 text-[10px] font-bold px-1.5 py-0.5 rounded-md border border-amber-500/30">

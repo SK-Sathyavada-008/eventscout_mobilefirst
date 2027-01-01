@@ -1,6 +1,6 @@
 "use client";
 
-import { isActive } from "@/utils/activeEvents";
+import { isActive, submissionPeriod } from "@/utils/activeEvents";
 
 import { useEffect, useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -399,8 +399,8 @@ export default function EventDetailPage() {
             📅
           </div>
           <div>
-            <div className="text-[11px] text-slate-400 uppercase font-semibold">Date & Time</div>
-            <div className="font-bold text-white">{formattedDate}</div>
+            <div className="text-[11px] text-slate-400 uppercase font-semibold">{submissionPeriod(event) ? "Submission period" : "Date & Time"}</div>
+            <div className="font-bold text-white">{submissionPeriod(event) || formattedDate}</div>
           </div>
         </div>
 
